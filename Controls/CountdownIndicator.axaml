@@ -1,0 +1,54 @@
+<UserControl x:Class="InquiryWindow.Controls.CountdownIndicator"
+             xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:converters="clr-namespace:InquiryWindow.Converters"
+             x:CompileBindings="False">
+
+    <!--
+        自动执行倒计时的进度指示（线性 / 环形 / 仅文字）。
+        DataContext 与宿主一致（询问窗或多按钮询问的 ViewModel），
+        由宿主外层的 Border 控制何时可见与背景色。
+    -->
+    <Panel>
+        <!-- 进度条样式由「进度条样式」设置决定：0=线性条 / 1=环形 / 2=隐藏，倒计时文字始终显示 -->
+        <StackPanel Spacing="8" IsVisible="{Binding IsLineProgressStyle}">
+            <TextBlock Text="{Binding CountdownText}"
+                       FontSize="14"
+                       FontWeight="DemiBold" />
+            <ProgressBar Height="5"
+                         Minimum="0"
+                         Maximum="{Binding AutoExecuteMaxSeconds}"
+                         Value="{Binding AutoExecuteRemainingSeconds}"
+                         Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsRingProgressStyle}">
+            <!-- 环形（Ellipse 背景环 + Path 进度弧，样式参照本体 CountDownComponent） -->
+            <Panel Width="22" Height="22" VerticalAlignment="Center">
+                <Ellipse Width="21.4" Height="21.4"
+                         Stroke="{DynamicResource ControlStrongStrokeColorDisabledBrush}"
+                         StrokeThickness="2.6"
+                         VerticalAlignment="Center" HorizontalAlignment="Center" />
+                <Path Width="22" Height="22"
+                      Stroke="{DynamicResource AccentFillColorDefaultBrush}"
+                      StrokeThickness="3.1"
+                      StrokeLineCap="Round"
+                      VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <Path.Data>
+                        <MultiBinding Converter="{x:Static converters:RingProgressGeometryConverter.Instance}">
+                            <Binding Path="AutoExecuteRemainingSeconds" />
+                            <Binding Path="AutoExecuteMaxSeconds" />
+                        </MultiBinding>
+                    </Path.Data>
+                </Path>
+            </Panel>
+            <TextBlock Text="{Binding CountdownText}"
+                       FontSize="14"
+                       FontWeight="DemiBold"
+                       VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Text="{Binding CountdownText}"
+                   FontSize="14"
+                   FontWeight="DemiBold"
+                   IsVisible="{Binding IsNoneProgressStyle}" />
+    </Panel>
+</UserControl>

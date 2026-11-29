@@ -33,6 +33,7 @@
 | `Services/` | 预设/全局设置存储、图标解析与迁移、变量替换、倒计时、图标提取 |
 | `Helpers/SimpleExpression/` | 宿主图标表达式协议的轻量解析器（宿主内部解析器不可引用） |
 | `Shared/InjectServices.cs` | 反射兼容不同版本宿主的设置页分组 API |
+| `tests/InquiryWindow.Tests/` | xUnit 单元测试（纯逻辑） |
 | `docs/TECHNICAL.md` | 本文档 |
 
 ## 3. 启动与注册流程
@@ -89,13 +90,15 @@ Action 元信息集中在 `Plugin.ActionRegistrations`（id / 名称 / 图标）
   - 进度条样式：`0` 线性、`1` 环形、`2` 隐藏。
   - 交互融合：用覆盖层替代独立窗口。
 - 「详细设置」是独立的三栏窗口（窗口设置 / 按钮列表 / 按钮详情），直接编辑同一个设置实例。
-- 按钮列表支持拖拽排序；拖拽手柄的 `PointerPressed/Moved/Released` 在 `MultiButtonPromptSettingsControl.axaml.cs` 中处理。
+  - 打开窗口时会深拷贝一份设置快照；点「保存」提交，点「取消」或标题栏 X 关闭时用快照回滚本次修改。
+  - 「预览弹窗」以预览模式运行，只展示外观：点击按钮仅关闭预览，不执行 Action 链、不进行身份验证，也不启动自动执行 / 交互倒计时。
+- 按钮列表支持拖拽排序；拖拽逻辑由 `Helpers/ButtonDragDropHandler` 统一实现，设置面板与详细设置窗口共用。
 
 ### 4.3 多结果行动 `InquiryWindow.MultiResult`
 
 - 设置类型：`MultiResultSettings`，包含多个 `MultiResultGroup`（名称 + Action 链）。
 - 不显示 UI，触发时按 `MultiResultOrderMode` 选一组后台执行：
-  - `Sequential`：`(LastIndex + 1) % Count`，`LastIndex` 持久化。
+  - `Sequential`：`NextSequential(LastIndex, Count)`，对任意整数 `LastIndex` 归一化后取模，`LastIndex` 持久化。
   - `Random`：每次独立随机。
   - `RandomNoRepeat`：`RemainingOrder` + `Cursor` 维护洗牌队列；二者是运行时状态，不持久化。
 - 集合增删导致旧索引失效时，`MultiResultAction` 会自动重洗。
@@ -197,7 +200,11 @@ xmlns:icons="clr-namespace:ClassIsland.Core.Icons;assembly=ClassIsland.Core"
   - 最小化会自动还原。
 - 自定义尺寸在打开前应用；`OnOpened` 再按屏幕工作区（`Screens.WorkingArea / RenderScaling`）收缩，避免超出屏幕。
 - 自动执行/交互倒计时由 `SmoothCountdown` 驱动：16 ms 一帧更新进度，文字只在整秒变化。
+  - 倒计时文案统一走 `Services/CountdownTextFormatter`；
+  - 进度条样式状态由 `Models/CountdownPresentation` 提供，询问窗与多按钮询问的 ViewModel 共同继承；
+  - 线性 / 环形 / 仅文字三种进度样式由 `Controls/CountdownIndicator` 渲染，窗口版与交互融合版共用。
 - 交互融合由 `InquiryWindowFusionOverlay` 实现：无边框、透明、置顶，贴合 `AppBase.Current.MainWindow` 的位置与尺寸；主轴窗口不可用时回退为居中独立窗口。
+  - 询问窗覆盖层通过统一的 `Finish(result, closeOverlay)` 结束流程：停表、复位倒计时状态、返回结果，用户选择与外部关闭（Alt+F4 等）行为一致。
 - Markdown 渲染使用 `MarkdownScrollViewer`，关闭 `IsMarkdownRendered` 时切换为纯文本 `TextBlock`，两者互斥显示。
 
 ## 8. 构建与验证
@@ -211,13 +218,21 @@ dotnet publish -p:CreateCipx=true -c Release
 # 产物：cipx/InquiryWindow.cipx
 ```
 
-当前仓库没有单元测试。改动后至少执行一次 `dotnet build`，并按改动范围手动验证：
+单元测试位于 `tests/InquiryWindow.Tests`，覆盖图标迁移、倒计时文案 / 样式、多结果顺序索引等纯逻辑：
+
+```bash
+# 运行单元测试
+dotnet test tests/InquiryWindow.Tests/InquiryWindow.Tests.csproj -c Debug
+```
+
+改动后至少执行一次 `dotnet build` 与上述测试，并按改动范围手动验证：
 
 | 改动范围 | 手动验证点 |
 | --- | --- |
 | 图标/图标迁移 | 旧 `presets.json` 与档案加载后图标正确；日志出现迁移记录 |
 | 窗口属性/布局 | 小屏、高缩放、自定义尺寸、置顶、关闭/最小化 |
 | 倒计时 | 线性/环形/隐藏三种样式；自动执行与交互倒计时互不干扰 |
+| 详细设置 | 预览不执行 Action；点「取消」/标题栏 X 后修改回滚，点「保存」后保留 |
 | 预设库 | 新建/删除/编辑后重启仍存在；「从预设插入」为深拷贝 |
 | 多结果行动 | 三种顺序模式；集合增删后索引不越界 |
 

@@ -1,6 +1,4 @@
 using System.ComponentModel;
-using System.Globalization;
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -11,7 +9,9 @@ using Avalonia.Threading;
 using ClassIsland.Core;
 using ClassIsland.Core.Controls;
 using ClassIsland.Shared;
+using ClassIsland.Shared.Helpers;
 using FluentAvalonia.UI.Controls;
+using InquiryWindow.Helpers;
 using InquiryWindow.Models;
 using InquiryWindow.Services;
 using InquiryWindow.Views;
@@ -39,6 +39,15 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
     public MultiButtonPromptSettings Settings { get; private set; } = null!;
 
     private readonly ILogger? _logger;
+
+    /// <summary>
+    /// 打开窗口时的设置快照。用户点「取消」（或直接关闭窗口）时用它回滚，
+    /// 让本窗口内的修改不残留到共享的 <see cref="MultiButtonPromptSettings"/> 实例。
+    /// </summary>
+    private MultiButtonPromptSettings? _snapshot;
+
+    /// <summary>用户是否点了「保存」。未保存时窗口关闭会触发快照回滚。</summary>
+    private bool _committed;
 
     private MultiButtonPromptButton? _activeButton;
 
@@ -105,14 +114,8 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
     /// <summary>是否有可用的背景预览图（用于 Image 控件的 IsVisible 绑定）。</summary>
     public bool HasBackgroundPreview => _backgroundPreview is not null;
 
-    // ===== 拖拽状态（参照 SystemTools 悬浮窗设置页：把手 + 指针捕获 + 字符串负载） =====
-    private static readonly DataFormat<string> ButtonDragIndexFormat =
-        DataFormat.CreateStringApplicationFormat("InquiryWindow.MultiButtonPromptDetailWindow.ButtonIndex");
-    private const double ButtonDragThreshold = 4.0;
-
-    private Point? _buttonDragStartPoint;
-    private Border? _buttonDragSourceHandle;
-    private PointerPressedEventArgs? _buttonDragPressedArgs;
+    // ===== 拖拽排序：实现见 ButtonDragDropHandler（与设置面板共用） =====
+    private ButtonDragDropHandler? _buttonDragDrop;
 
     public MultiButtonPromptDetailWindow()
     {
@@ -127,9 +130,69 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
     {
         _logger = IAppHost.GetService<ILoggerFactory>().CreateLogger("InquiryWindow.MultiButtonPromptDetailWindow");
         Settings = settings;
+        _snapshot = TryCreateSnapshot(settings);
+        _buttonDragDrop = new ButtonDragDropHandler(
+            () => Settings.Buttons,
+            ex => _logger?.LogError(ex, "[多按钮详细设置] 按钮列表拖拽排序失败。"));
         // 监听 BackgroundImagePath 变化，刷新缩略图
         Settings.PropertyChanged += OnSettingsPropertyChanged;
         DataContext = this;
+    }
+
+    /// <summary>
+    /// 深拷贝一份设置用于「取消」回滚。拷贝失败时返回 null（此时取消只关闭窗口，不回滚）。
+    /// </summary>
+    private MultiButtonPromptSettings? TryCreateSnapshot(MultiButtonPromptSettings settings)
+    {
+        try
+        {
+            return ConfigureFileHelper.CopyObject(settings);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "[多按钮详细设置] 创建设置快照失败，「取消」将无法回滚修改。");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 把共享设置恢复到打开窗口时的状态。
+    /// 只逐项赋值，不整体替换 <see cref="MultiButtonPromptSettings.Buttons"/> 集合实例，
+    /// 避免仍在绑定旧集合的 UI 失联。
+    /// </summary>
+    private void RestoreSnapshot()
+    {
+        if (_snapshot is null) return;
+
+        var snapshot = _snapshot;
+        Settings.Title = snapshot.Title;
+        Settings.Prompt = snapshot.Prompt;
+        Settings.SubPrompt = snapshot.SubPrompt;
+        Settings.Icon = snapshot.Icon;
+        Settings.IsClosable = snapshot.IsClosable;
+        Settings.UseCustomWindowSize = snapshot.UseCustomWindowSize;
+        Settings.CustomWindowWidth = snapshot.CustomWindowWidth;
+        Settings.CustomWindowHeight = snapshot.CustomWindowHeight;
+        Settings.IsTopmost = snapshot.IsTopmost;
+        Settings.IsMarkdownRendered = snapshot.IsMarkdownRendered;
+        Settings.IsAutoExecuteEnabled = snapshot.IsAutoExecuteEnabled;
+        Settings.AutoExecuteSeconds = snapshot.AutoExecuteSeconds;
+        Settings.CountdownBarStyleIndex = snapshot.CountdownBarStyleIndex;
+        Settings.BackgroundImagePath = snapshot.BackgroundImagePath;
+        Settings.BackgroundImageMode = snapshot.BackgroundImageMode;
+        Settings.IsInteractiveFusion = snapshot.IsInteractiveFusion;
+
+        Settings.Buttons.Clear();
+        foreach (var button in snapshot.Buttons)
+        {
+            Settings.Buttons.Add(button);
+        }
+
+        // 按钮集合重建后会夹紧索引，需要在最后恢复自动执行目标。
+        Settings.AutoExecuteTargetIndex = Math.Clamp(
+            snapshot.AutoExecuteTargetIndex, 0, Settings.Buttons.Count);
+
+        _logger?.LogInformation("[多按钮详细设置] 已放弃未保存的修改，设置恢复为打开窗口时的快照。");
     }
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -280,36 +343,43 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
 
     private async void OnBrowseBackgroundImageClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Control control) return;
-        var topLevel = TopLevel.GetTopLevel(control);
-        if (topLevel is null) return;
-
-        var storage = topLevel.StorageProvider;
-        var startLocation = await TryGetStartLocationAsync(storage, Settings.BackgroundImagePath);
-
-        var fileType = new FilePickerFileType("图片")
+        try
         {
-            Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp" },
-            AppleUniformTypeIdentifiers = new[] { "public.image" },
-            MimeTypes = new[] { "image/png", "image/jpeg", "image/webp", "image/bmp" }
-        };
+            if (sender is not Control control) return;
+            var topLevel = TopLevel.GetTopLevel(control);
+            if (topLevel is null) return;
 
-        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = "选择背景图片",
-            AllowMultiple = false,
-            FileTypeFilter = new[] { fileType },
-            SuggestedStartLocation = startLocation
-        });
+            var storage = topLevel.StorageProvider;
+            var startLocation = await TryGetStartLocationAsync(storage, Settings.BackgroundImagePath);
 
-        if (files.Count > 0)
-        {
-            var path = files[0].TryGetLocalPath();
-            if (!string.IsNullOrEmpty(path))
+            var fileType = new FilePickerFileType("图片")
             {
-                Settings.BackgroundImagePath = path;
-                // PropertyChanged 监听会自动刷新预览
+                Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp" },
+                AppleUniformTypeIdentifiers = new[] { "public.image" },
+                MimeTypes = new[] { "image/png", "image/jpeg", "image/webp", "image/bmp" }
+            };
+
+            var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "选择背景图片",
+                AllowMultiple = false,
+                FileTypeFilter = new[] { fileType },
+                SuggestedStartLocation = startLocation
+            });
+
+            if (files.Count > 0)
+            {
+                var path = files[0].TryGetLocalPath();
+                if (!string.IsNullOrEmpty(path))
+                {
+                    Settings.BackgroundImagePath = path;
+                    // PropertyChanged 监听会自动刷新预览
+                }
             }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "[多按钮详细设置] 选择背景图片失败。");
         }
     }
 
@@ -337,118 +407,28 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
         }
     }
 
-    // ===== 按钮列表拖拽（参照 SystemTools 悬浮窗设置页的实现） =====
+    // ===== 按钮列表拖拽：实现见 ButtonDragDropHandler（与设置面板共用） =====
 
-    private void OnButtonDragHandlePressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (sender is not Border handle) return;
-        if (!e.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
+    private void OnButtonDragHandlePressed(object? sender, PointerPressedEventArgs e) =>
+        _buttonDragDrop?.OnHandlePressed(sender, e);
 
-        _buttonDragSourceHandle = handle;
-        _buttonDragStartPoint = e.GetPosition(handle);
-        _buttonDragPressedArgs = e;
-        // 捕获指针，保证拖动期间 PointerMoved/Released 都能回到把手。
-        e.Pointer.Capture(handle);
-        e.Handled = e.Pointer.Type is PointerType.Touch or PointerType.Pen;
-    }
+    private void OnButtonDragHandleReleased(object? sender, PointerReleasedEventArgs e) =>
+        _buttonDragDrop?.OnHandleReleased(sender, e);
 
-    private void OnButtonDragHandleReleased(object? sender, PointerReleasedEventArgs e)
-    {
-        if (e.Pointer.Captured == sender)
-        {
-            e.Pointer.Capture(null);
-        }
-        _buttonDragSourceHandle = null;
-        _buttonDragStartPoint = null;
-        _buttonDragPressedArgs = null;
-    }
+    private void OnButtonDragHandleMoved(object? sender, PointerEventArgs e) =>
+        _buttonDragDrop?.OnHandleMoved(sender, e);
 
-    private async void OnButtonDragHandleMoved(object? sender, PointerEventArgs e)
-    {
-        if (sender is not Border handle) return;
-        if (_buttonDragSourceHandle != handle || _buttonDragStartPoint is null) return;
-        if (!e.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
+    private void OnButtonListDragOver(object? sender, DragEventArgs e) =>
+        _buttonDragDrop?.OnListDragOver(sender, e);
 
-        var now = e.GetPosition(handle);
-        if (Math.Abs(now.X - _buttonDragStartPoint.Value.X) + Math.Abs(now.Y - _buttonDragStartPoint.Value.Y) < ButtonDragThreshold)
-        {
-            return;
-        }
+    private void OnButtonListDrop(object? sender, DragEventArgs e) =>
+        _buttonDragDrop?.OnListDrop(sender, e);
 
-        if (handle.DataContext is not MultiButtonPromptButton source) return;
-        var sourceIndex = Settings.Buttons.IndexOf(source);
-        if (sourceIndex < 0) return;
+    private void OnButtonItemDragOver(object? sender, DragEventArgs e) =>
+        _buttonDragDrop?.OnItemDragOver(sender, e);
 
-        var pressedArgs = _buttonDragPressedArgs;
-        if (pressedArgs is null) return;
-
-        // 负载只传源索引字符串，避免跨控件传递对象引用。
-        var dataTransfer = new DataTransfer();
-        dataTransfer.Add(DataTransferItem.Create(ButtonDragIndexFormat, sourceIndex.ToString(CultureInfo.InvariantCulture)));
-
-        _buttonDragSourceHandle = null;
-        _buttonDragStartPoint = null;
-        var isTouchOrPen = e.Pointer.Type is PointerType.Touch or PointerType.Pen;
-        await DragDrop.DoDragDropAsync(pressedArgs, dataTransfer, DragDropEffects.Move);
-        _buttonDragPressedArgs = null;
-        e.Handled = isTouchOrPen;
-    }
-
-    private void OnButtonListDragOver(object? sender, DragEventArgs e)
-    {
-        e.DragEffects = TryGetButtonDragIndex(e, out _) ? DragDropEffects.Move : DragDropEffects.None;
-        e.Handled = true;
-    }
-
-    private void OnButtonListDrop(object? sender, DragEventArgs e)
-    {
-        if (!TryGetButtonDragIndex(e, out var sourceIndex)) return;
-        // 拖到列表空白区：移到末尾
-        MoveButton(sourceIndex, Settings.Buttons.Count);
-        e.Handled = true;
-    }
-
-    private void OnButtonItemDragOver(object? sender, DragEventArgs e)
-    {
-        e.DragEffects = TryGetButtonDragIndex(e, out _) ? DragDropEffects.Move : DragDropEffects.None;
-        e.Handled = true;
-    }
-
-    private void OnButtonItemDrop(object? sender, DragEventArgs e)
-    {
-        if (!TryGetButtonDragIndex(e, out var sourceIndex)) return;
-        if (sender is not Control targetControl) return;
-        if (targetControl.DataContext is not MultiButtonPromptButton target) return;
-
-        var targetIndex = Settings.Buttons.IndexOf(target);
-        if (targetIndex < 0) return;
-
-        // 纵向列表：越过目标中线下方则插到目标之后
-        if (e.GetPosition(targetControl).Y > targetControl.Bounds.Height / 2)
-        {
-            targetIndex += 1;
-        }
-        MoveButton(sourceIndex, targetIndex);
-        e.Handled = true;
-    }
-
-    private static bool TryGetButtonDragIndex(DragEventArgs e, out int sourceIndex)
-    {
-        var raw = e.DataTransfer.TryGetValue(ButtonDragIndexFormat);
-        return int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out sourceIndex);
-    }
-
-    private void MoveButton(int oldIndex, int insertIndex)
-    {
-        var list = Settings.Buttons;
-        if (oldIndex < 0 || oldIndex >= list.Count) return;
-
-        // 向后移动时目标索引要减一（先移除再插入）
-        var normalized = insertIndex > oldIndex ? insertIndex - 1 : insertIndex;
-        if (normalized == oldIndex) return;
-
-        list.Move(oldIndex, Math.Clamp(normalized, 0, list.Count - 1));
-    }
+    private void OnButtonItemDrop(object? sender, DragEventArgs e) =>
+        _buttonDragDrop?.OnItemDrop(sender, e);
 
     /// <summary>
     /// 「操作验证」里"配置/修改凭据"按钮：调用 ClassIsland 的 AuthorizeService 创建/修改本按钮的凭据。
@@ -456,68 +436,99 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
     /// </summary>
     private async void OnConfigureVerificationClick(object? sender, RoutedEventArgs e)
     {
-        if (ActiveButton is null) return;
-
-        // 桌面端：AuthorizeService 用 AuthorizeWindow（Window）承载，owner 取当前详情窗口。
-        var authorizeService = IAppHost.TryGetService<ClassIsland.Core.Abstractions.Services.IAuthorizeService>();
-        if (authorizeService is null)
-        {
-            await CommonTaskDialogs.ShowDialog(
-                "无法使用操作验证",
-                "ClassIsland 的 AuthorizeService 不可用，请确认运行环境支持。",
-                this);
-            return;
-        }
-
         try
         {
-            var credential = await authorizeService.SetupCredentialStringAsync(
-                string.IsNullOrWhiteSpace(ActiveButton.CredentialString) ? null : ActiveButton.CredentialString,
-                this);
-            if (!string.IsNullOrEmpty(credential))
+            if (ActiveButton is null) return;
+
+            // 桌面端：AuthorizeService 用 AuthorizeWindow（Window）承载，owner 取当前详情窗口。
+            var authorizeService = IAppHost.TryGetService<ClassIsland.Core.Abstractions.Services.IAuthorizeService>();
+            if (authorizeService is null)
             {
-                ActiveButton.CredentialString = credential;
+                await CommonTaskDialogs.ShowDialog(
+                    "无法使用操作验证",
+                    "ClassIsland 的 AuthorizeService 不可用，请确认运行环境支持。",
+                    this);
+                return;
+            }
+
+            try
+            {
+                var credential = await authorizeService.SetupCredentialStringAsync(
+                    string.IsNullOrWhiteSpace(ActiveButton.CredentialString) ? null : ActiveButton.CredentialString,
+                    this);
+                if (!string.IsNullOrEmpty(credential))
+                {
+                    ActiveButton.CredentialString = credential;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "[多按钮详细设置] 配置操作验证凭据失败，按钮={Button}。", ActiveButton.Name);
+                await CommonTaskDialogs.ShowDialog(
+                    "配置凭据失败",
+                    $"配置操作验证凭据时发生错误：{ex.Message}",
+                    this);
             }
         }
         catch (Exception ex)
         {
-            await CommonTaskDialogs.ShowDialog(
-                "配置凭据失败",
-                $"配置操作验证凭据时发生错误：{ex.Message}",
-                this);
+            _logger?.LogError(ex, "[多按钮详细设置] 打开操作验证配置时发生未处理异常。");
         }
     }
 
     private void OnPreviewClick(object? sender, RoutedEventArgs e)
     {
-        // 复用运行时的预览逻辑：直接复用 MultiButtonPromptWindow + ViewModel 即可
-        var vm = new ViewModels.MultiButtonPromptViewModel(
-            Settings,
-            IAppHost.GetService<ClassIsland.Core.Abstractions.Services.IActionService>(),
-            IAppHost.GetService<Microsoft.Extensions.Logging.ILogger<ViewModels.MultiButtonPromptViewModel>>());
+        try
+        {
+            // 预览模式：复用运行时窗口，但由 ViewModel 保证只关闭窗口、不执行 Action / 倒计时。
+            var vm = new ViewModels.MultiButtonPromptViewModel(
+                Settings,
+                IAppHost.GetService<ClassIsland.Core.Abstractions.Services.IActionService>(),
+                IAppHost.GetService<Microsoft.Extensions.Logging.ILogger<ViewModels.MultiButtonPromptViewModel>>(),
+                isPreviewMode: true);
 
-        var win = new MultiButtonPromptWindow { DataContext = vm };
-        // 预览时按原 MultiButtonPromptWindow 的方式启动倒计时
-        vm.StartAutoExecuteCountdown();
-        vm.StartInteractionCountdowns();
-        _ = win.ShowDialogCompat();
+            var win = new MultiButtonPromptWindow
+            {
+                WindowTitle = "预览 - 多按钮询问",
+                DataContext = vm
+            };
+            _ = win.ShowDialogCompat();
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "[多按钮详细设置] 打开多按钮询问预览失败。");
+        }
     }
 
     private void OnSaveClick(object? sender, RoutedEventArgs e)
     {
         // 设置页保存机制由 ActionSettingsControlBase / SettingsPageBase 统一处理，
-        // 本窗口内的修改是 in-place 改的（共享同一 Settings 实例），所以这里仅关闭。
+        // 本窗口内的修改是 in-place 改的（共享同一 Settings 实例），所以这里仅标记提交并关闭。
+        _committed = true;
         Close();
     }
 
     private void OnCancelClick(object? sender, RoutedEventArgs e)
     {
-        // 简化处理：直接关窗。如果后续需要"放弃修改"语义，可在此处加一份快照恢复。
+        // 不提交，OnClosed 会用打开窗口时的快照恢复设置。
         Close();
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        // 未点「保存」就关闭（取消 / 标题栏 X）时，放弃本次窗口内的全部修改。
+        if (!_committed)
+        {
+            try
+            {
+                RestoreSnapshot();
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "[多按钮详细设置] 回滚未保存的设置修改失败。");
+            }
+        }
+
         // 解除订阅，避免 Settings 持有本窗口引用导致泄漏
         if (Settings is not null)
         {

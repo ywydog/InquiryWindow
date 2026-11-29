@@ -220,28 +220,33 @@ public partial class InquiryWindowFusionOverlay : Window
             }
         }
 
-        void Complete(InquiryWindowResult result)
+        // 统一结束流程：无论用户选择、倒计时归零还是窗口被外部关闭，
+        // 都先停表并复位倒计时状态，再返回结果；需要时关闭覆盖层。
+        void Finish(InquiryWindowResult result, bool closeOverlay)
         {
-            if (!tcs.Task.IsCompleted)
+            if (tcs.Task.IsCompleted)
             {
-                countdown?.Stop();
-                countdown = null;
-                vm.IsAutoExecuteActive = false;
-                tcs.TrySetResult(result);
+                return;
+            }
+
+            countdown?.Stop();
+            countdown = null;
+            vm.IsAutoExecuteActive = false;
+            vm.AutoExecuteRemainingSeconds = 0;
+            vm.CountdownText = string.Empty;
+            tcs.TrySetResult(result);
+
+            if (closeOverlay)
+            {
                 CloseOverlay();
             }
         }
 
-        // 任何途径关闭（含 Alt+F4 等）都兜底为「取消」。
-        overlay.Closing += (_, _) =>
-        {
-            if (!tcs.Task.IsCompleted)
-            {
-                tcs.TrySetResult(InquiryWindowResult.Cancel);
-            }
-        };
+        // 任何途径关闭（含 Alt+F4 等）都兜底为「取消」；窗口已在关闭中，不再重复 Close。
+        overlay.Closing += (_, _) => Finish(InquiryWindowResult.Cancel, closeOverlay: false);
 
-        content.ResultChosen += Complete;
+        Action<InquiryWindowResult> onResultChosen = result => Finish(result, closeOverlay: true);
+        content.ResultChosen += onResultChosen;
 
         // 自动执行倒计时：归零时等效「执行」。
         if (settings.IsAutoExecuteEnabled && hasPath)
@@ -250,12 +255,12 @@ public partial class InquiryWindowFusionOverlay : Window
             vm.IsAutoExecuteActive = true;
             vm.AutoExecuteMaxSeconds = seconds;
             vm.AutoExecuteRemainingSeconds = seconds;
-            vm.CountdownText = FormatCountdown(seconds);
+            vm.CountdownText = CountdownTextFormatter.Format(seconds);
 
             countdown = new SmoothCountdown(seconds);
             countdown.FrameChanged += remaining => vm.AutoExecuteRemainingSeconds = remaining;
-            countdown.SecondChanged += remaining => vm.CountdownText = FormatCountdown(remaining);
-            countdown.Completed += () => Complete(InquiryWindowResult.Execute);
+            countdown.SecondChanged += remaining => vm.CountdownText = CountdownTextFormatter.Format(remaining);
+            countdown.Completed += () => Finish(InquiryWindowResult.Execute, closeOverlay: true);
             countdown.Start();
         }
 
@@ -267,11 +272,11 @@ public partial class InquiryWindowFusionOverlay : Window
         catch (Exception ex)
         {
             logger.LogError(ex, "交互融合模式下显示「询问窗」弹窗失败，回退为取消。");
-            Complete(InquiryWindowResult.Cancel);
+            Finish(InquiryWindowResult.Cancel, closeOverlay: true);
         }
 
         var result = await tcs.Task;
-        content.ResultChosen -= Complete;
+        content.ResultChosen -= onResultChosen;
         return result;
     }
 
@@ -326,15 +331,5 @@ public partial class InquiryWindowFusionOverlay : Window
         await tcs.Task;
         vm.RequestClose -= OnRequestClose;
         vm.Cleanup();
-    }
-
-    /// <summary>
-    /// 把剩余秒数格式化为 "将X分Y秒后执行......"。
-    /// </summary>
-    private static string FormatCountdown(int seconds)
-    {
-        var minutes = seconds / 60;
-        var secs = seconds % 60;
-        return $"将{minutes}分{secs}秒后执行......";
     }
 }

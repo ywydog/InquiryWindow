@@ -8,6 +8,7 @@ using Avalonia.Media.Imaging;
 using ClassIsland.Core.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using InquiryWindow.Actions;
+using InquiryWindow.Models;
 using InquiryWindow.Services;
 
 namespace InquiryWindow.Views;
@@ -23,6 +24,7 @@ public partial class InquiryWindowWindow : MyWindow
     {
         InitializeComponent();
         DataContext = _vm;
+        DialogContent.ResultChosen += OnResultChosen;
 
         // 拦截关闭：必须通过按钮才能关闭
         Closing += (_, e) =>
@@ -183,16 +185,14 @@ public partial class InquiryWindowWindow : MyWindow
     /// </summary>
     private void ApplyAcrylicState()
     {
-        var border = this.FindControl<Border>("ContentRoot");
-
         if (_vm.IsAcrylicActive)
         {
             // 打开亚克力：窗口透到桌面 + AcrylicBlur 模糊，
-            // Border 用系统 ChromeMediumLow 画刷并按用户设定的 tint 调整不透明度。
+            // 内容 Border 用系统 ChromeMediumLow 画刷并按用户设定的 tint 调整不透明度。
             TransparencyLevelHint = new[] { WindowTransparencyLevel.AcrylicBlur };
             Background = Brushes.Transparent;
 
-            border?.SetValue(Border.BackgroundProperty,
+            DialogContent.SetContentBackground(
                 new SolidColorBrush(GetAcrylicTintColor(_vm.AcrylicTintOpacity)));
             _acrylicApplied = true;
         }
@@ -203,11 +203,7 @@ public partial class InquiryWindowWindow : MyWindow
             TransparencyLevelHint = new[] { WindowTransparencyLevel.None };
             ClearValue(BackgroundProperty);
 
-            if (border != null)
-            {
-                border.Bind(Border.BackgroundProperty,
-                    border.GetResourceObservable("LayerFillColorAltBrush"));
-            }
+            DialogContent.ResetContentBackground();
             _acrylicApplied = false;
         }
     }
@@ -242,27 +238,13 @@ public partial class InquiryWindowWindow : MyWindow
         return Color.FromArgb(alpha, baseColor.R, baseColor.G, baseColor.B);
     }
 
-    private void OnCancelClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        CancelAutoExecuteCountdown();
-        Result = InquiryWindowResult.Cancel;
-        CloseProgrammatically();
-    }
-
-    private void OnExecuteClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        CancelAutoExecuteCountdown();
-        Result = InquiryWindowResult.Execute;
-        CloseProgrammatically();
-    }
-
     /// <summary>
-    /// 预览模式下的「看完了」按钮：仅关闭弹窗，不触发任何后续动作。
+    /// 内容控件（取消 / 执行 / 看完了）的统一点击入口。
     /// </summary>
-    private void OnAcknowledgeClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void OnResultChosen(InquiryWindowResult result)
     {
         CancelAutoExecuteCountdown();
-        Result = InquiryWindowResult.Acknowledged;
+        Result = result;
         CloseProgrammatically();
     }
 
@@ -286,11 +268,11 @@ public partial class InquiryWindowWindow : MyWindow
         _vm.AutoExecuteMaxSeconds = seconds;
         _vm.AutoExecuteRemainingSeconds = seconds;
         _vm.IsAutoExecuteActive = true;
-        _vm.CountdownText = FormatCountdownText(seconds, buttonName: null);
+        _vm.CountdownText = CountdownTextFormatter.Format(seconds);
 
         var countdown = new SmoothCountdown(seconds);
         countdown.FrameChanged += remaining => _vm.AutoExecuteRemainingSeconds = remaining;
-        countdown.SecondChanged += remaining => _vm.CountdownText = FormatCountdownText(remaining, buttonName: null);
+        countdown.SecondChanged += remaining => _vm.CountdownText = CountdownTextFormatter.Format(remaining);
         countdown.Completed += () =>
         {
             // 倒计时归零：等同于按"执行"
@@ -315,21 +297,7 @@ public partial class InquiryWindowWindow : MyWindow
         _vm.CountdownText = string.Empty;
     }
 
-    /// <summary>
-    /// 把剩余秒数格式化为 "将X分Y秒后执行{按钮}......"。
-    /// <paramref name="buttonName"/> 为 null 时省略按钮名。
-    /// </summary>
-    private static string FormatCountdownText(int seconds, string? buttonName)
-    {
-        var minutes = seconds / 60;
-        var secs = seconds % 60;
-        var time = $"{minutes}分{secs}秒";
-        return string.IsNullOrEmpty(buttonName)
-            ? $"将{time}后执行......"
-            : $"将{time}后执行「{buttonName}」......";
-    }
-
-    public partial class ViewModel : ObservableObject
+    public partial class ViewModel : CountdownPresentation
     {
         [ObservableProperty] private string _dialogTitleSmall = "";
         [ObservableProperty] private string _dialogTitle = "";
@@ -343,25 +311,6 @@ public partial class InquiryWindowWindow : MyWindow
         [ObservableProperty] private string _countdownText = string.Empty;
         [ObservableProperty] private double _autoExecuteMaxSeconds;
         [ObservableProperty] private double _autoExecuteRemainingSeconds;
-
-        /// <summary>进度条样式索引：0=线性条，1=环形，2=隐藏。</summary>
-        [ObservableProperty] private int _countdownBarStyleIndex;
-
-        /// <summary>是否使用线性进度条样式。</summary>
-        public bool IsLineProgressStyle => CountdownBarStyleIndex == 0;
-
-        /// <summary>是否使用环形（圆环）进度样式。</summary>
-        public bool IsRingProgressStyle => CountdownBarStyleIndex == 1;
-
-        /// <summary>是否隐藏进度指示（仅显示倒计时文字）。</summary>
-        public bool IsNoneProgressStyle => CountdownBarStyleIndex == 2;
-
-        partial void OnCountdownBarStyleIndexChanged(int value)
-        {
-            OnPropertyChanged(nameof(IsLineProgressStyle));
-            OnPropertyChanged(nameof(IsRingProgressStyle));
-            OnPropertyChanged(nameof(IsNoneProgressStyle));
-        }
 
         // 亚克力背景：仅用于本窗口内 UI 与初始化时同步；最终值由外部属性驱动。
         [ObservableProperty] private bool _isAcrylicActive;

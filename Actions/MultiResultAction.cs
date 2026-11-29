@@ -84,7 +84,7 @@ public class MultiResultAction(
 
         return Settings.OrderMode switch
         {
-            MultiResultOrderMode.Sequential => (Settings.LastIndex + 1 + count) % count,
+            MultiResultOrderMode.Sequential => MultiResultSelector.NextSequential(Settings.LastIndex, count),
             MultiResultOrderMode.Random     => Random.Shared.Next(0, count),
             MultiResultOrderMode.RandomNoRepeat => PickFromShuffledQueue(count),
             _ => 0,

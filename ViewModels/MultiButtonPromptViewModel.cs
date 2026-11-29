@@ -20,7 +20,7 @@ namespace InquiryWindow.ViewModels;
 /// 多按钮询问弹窗的 ViewModel。
 /// 按下任一按钮 → 关闭弹窗并按顺序执行该按钮的 Action 链（过程不再向用户询问）。
 /// </summary>
-public partial class MultiButtonPromptViewModel : ObservableObject
+public partial class MultiButtonPromptViewModel : CountdownPresentation
 {
     public ObservableCollection<MultiButtonPromptButton> Buttons { get; }
 
@@ -39,6 +39,13 @@ public partial class MultiButtonPromptViewModel : ObservableObject
     private readonly IActionService _actionService;
     private readonly ILogger<MultiButtonPromptViewModel> _logger;
     private readonly MultiButtonPromptSettings _settings;
+    private readonly bool _isPreviewMode;
+
+    /// <summary>
+    /// 是否为设置页的纯预览模式。预览只展示外观，点击按钮只关闭预览窗口，
+    /// 不执行 Action 链、不进行身份验证，也不启动任何倒计时。
+    /// </summary>
+    public bool IsPreviewMode => _isPreviewMode;
 
     private SmoothCountdown? _autoExecuteCountdown;
 
@@ -78,23 +85,13 @@ public partial class MultiButtonPromptViewModel : ObservableObject
         }
     }
 
-    // ===== 自动执行倒计时进度条样式（来自 Settings.CountdownBarStyleIndex） =====
-    /// <summary>进度条样式索引：0=线性条，1=环形，2=隐藏。</summary>
-    public int CountdownBarStyleIndex => _settings.CountdownBarStyleIndex;
-
-    /// <summary>是否使用线性进度条样式。</summary>
-    public bool IsLineProgressStyle => CountdownBarStyleIndex == 0;
-
-    /// <summary>是否使用环形（圆环）进度样式。</summary>
-    public bool IsRingProgressStyle => CountdownBarStyleIndex == 1;
-
-    /// <summary>是否隐藏进度指示（仅显示倒计时文字）。</summary>
-    public bool IsNoneProgressStyle => CountdownBarStyleIndex == 2;
+    // ===== 自动执行倒计时进度条样式由 CountdownPresentation 提供 =====
 
     public MultiButtonPromptViewModel(
         MultiButtonPromptSettings settings,
         IActionService actionService,
-        ILogger<MultiButtonPromptViewModel> logger)
+        ILogger<MultiButtonPromptViewModel> logger,
+        bool isPreviewMode = false)
     {
         _settings = settings;
         Buttons = settings.Buttons;
@@ -103,6 +100,8 @@ public partial class MultiButtonPromptViewModel : ObservableObject
         SubPrompt = settings.SubPrompt;
         _actionService = actionService;
         _logger = logger;
+        _isPreviewMode = isPreviewMode;
+        CountdownBarStyleIndex = settings.CountdownBarStyleIndex;
 
         // 初始化背景并监听变化
         _backgroundImage = LoadBackgroundBitmap(settings.BackgroundImagePath);
@@ -133,10 +132,7 @@ public partial class MultiButtonPromptViewModel : ObservableObject
         }
         else if (e.PropertyName == nameof(MultiButtonPromptSettings.CountdownBarStyleIndex))
         {
-            OnPropertyChanged(nameof(CountdownBarStyleIndex));
-            OnPropertyChanged(nameof(IsLineProgressStyle));
-            OnPropertyChanged(nameof(IsRingProgressStyle));
-            OnPropertyChanged(nameof(IsNoneProgressStyle));
+            CountdownBarStyleIndex = _settings.CountdownBarStyleIndex;
         }
         else if (e.PropertyName == nameof(MultiButtonPromptSettings.IsMarkdownRendered))
         {
@@ -179,8 +175,8 @@ public partial class MultiButtonPromptViewModel : ObservableObject
     /// </summary>
     public event Action? RequestClose;
 
-    /// <summary>窗口是否允许用户直接关闭（对应「详细设置 → 窗口关闭」开关）。</summary>
-    public bool IsClosable => _settings.IsClosable;
+    /// <summary>窗口是否允许用户直接关闭（对应「详细设置 → 窗口关闭」开关）。预览模式始终允许关闭。</summary>
+    public bool IsClosable => _isPreviewMode || _settings.IsClosable;
 
     /// <summary>是否按「详细设置 → 窗口大小」强制使用自定义宽高。</summary>
     public bool UseCustomWindowSize => _settings.UseCustomWindowSize;
@@ -209,12 +205,19 @@ public partial class MultiButtonPromptViewModel : ObservableObject
     /// </summary>
     public async Task CloseByUserAsync()
     {
-        if (!_settings.IsClosable || _isUserClosing) return;
+        if ((!_settings.IsClosable && !_isPreviewMode) || _isUserClosing) return;
         _isUserClosing = true;
         try
         {
             // 用户已主动关闭，自动执行倒计时不应再触发。
             CancelAutoExecuteCountdown();
+
+            // 预览模式只关闭窗口，不执行任何按钮的 Action 链。
+            if (_isPreviewMode)
+            {
+                RequestClose?.Invoke();
+                return;
+            }
 
             var idx = _settings.AutoExecuteTargetIndex;
             if (idx >= 0 && idx < Buttons.Count)
@@ -268,6 +271,8 @@ public partial class MultiButtonPromptViewModel : ObservableObject
     /// </summary>
     public void StartAutoExecuteCountdown()
     {
+        // 预览只展示外观，不启动自动执行，避免到点触发真实 Action。
+        if (_isPreviewMode) return;
         if (!_settings.IsAutoExecuteEnabled) return;
         var seconds = (int)Math.Ceiling(_settings.AutoExecuteSeconds);
         if (seconds <= 0)
@@ -341,6 +346,8 @@ public partial class MultiButtonPromptViewModel : ObservableObject
     /// </summary>
     public void StartInteractionCountdowns()
     {
+        // 预览不启动交互倒计时：否则预览中的按钮会被锁定，失去“点击关闭预览”的交互。
+        if (_isPreviewMode) return;
         CancelInteractionCountdowns();
 
         var anyLocked = false;
@@ -404,10 +411,7 @@ public partial class MultiButtonPromptViewModel : ObservableObject
         var idx = _settings.AutoExecuteTargetIndex;
         // 索引 == Buttons.Count 即指向末尾的"无事发生"占位；越界也按"无事发生"展示更安全。
         var name = (idx >= 0 && idx < Buttons.Count) ? Buttons[idx].Name : "无事发生";
-        var minutes = remainingSeconds / 60;
-        var secs = remainingSeconds % 60;
-        var time = $"{minutes}分{secs}秒";
-        CountdownText = $"将{time}后执行「{name}」......";
+        CountdownText = CountdownTextFormatter.Format(remainingSeconds, name);
     }
 
     [RelayCommand]
@@ -430,6 +434,14 @@ public partial class MultiButtonPromptViewModel : ObservableObject
     /// </summary>
     private async Task ExecuteButtonAsync(MultiButtonPromptButton button)
     {
+        // 预览只关闭窗口，不执行身份验证与 Action 链。
+        if (_isPreviewMode)
+        {
+            _logger.LogDebug("预览模式：按钮 \"{Name}\" 仅关闭预览窗口，不执行 Action 链。", button.Name);
+            RequestClose?.Invoke();
+            return;
+        }
+
         // 操作验证：启用且已配置凭据时，先进行身份验证。
         if (button.IsOperationVerification && !string.IsNullOrWhiteSpace(button.CredentialString))
         {
