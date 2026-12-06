@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using ClassIsland.Core;
+using InquiryWindow.Helpers;
 using InquiryWindow.ViewModels;
 
 namespace InquiryWindow.Views;
@@ -9,11 +10,13 @@ namespace InquiryWindow.Views;
 public partial class MultiButtonPromptWindow : Window
 {
     private MultiButtonPromptViewModel? _subscribedVm;
+    private readonly BorderlessWindowDragHelper _windowDrag;
     private bool _allowClose;
 
     public MultiButtonPromptWindow()
     {
         InitializeComponent();
+        _windowDrag = new BorderlessWindowDragHelper(this);
         DataContextChanged += OnDataContextChanged;
 
         // 窗口守卫：不允许 Esc / Alt+F4 等快捷键关闭，标题栏关闭按钮也会被拦截。

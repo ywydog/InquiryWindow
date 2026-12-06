@@ -195,6 +195,7 @@ xmlns:icons="clr-namespace:ClassIsland.Core.Icons;assembly=ClassIsland.Core"
 ## 7. 窗口与交互实现
 
 - 独立弹窗（询问窗 / 多按钮询问）为无边框 `Window`：`WindowDecorations=None`、透明宿主、无标题栏，内容卡片自绘圆角；通过 `ShowDialogCompat` / `ShowDialog` 统一选择 owner 并显示。
+- 无标题栏窗口支持无把手拖动：按住卡片内边距等空白区域移动超过阈值即可移动窗口；按在按钮、输入框、滚动容器等交互控件上不启动拖动，短按仍正常触发按钮。鼠标阈值 4 DIP，触摸 / 手写笔 12 DIP。
 - 多按钮弹窗关闭规则：
   - 默认拦截 `Closing`，必须点弹窗按钮关闭；不存在“允许标题栏关闭”设置；
   - 不允许 Esc / Alt+F4 等快捷键关闭，只有弹窗按钮或自动执行能结束；

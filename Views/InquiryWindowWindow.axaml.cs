@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using InquiryWindow.Actions;
+using InquiryWindow.Helpers;
 using InquiryWindow.Models;
 using InquiryWindow.Services;
 
@@ -15,6 +16,7 @@ namespace InquiryWindow.Views;
 public partial class InquiryWindowWindow : Window
 {
     private readonly ViewModel _vm = new();
+    private readonly BorderlessWindowDragHelper _windowDrag;
     private bool _allowClose;
     private bool _acrylicApplied;
     private SmoothCountdown? _autoExecuteCountdown;
@@ -22,6 +24,7 @@ public partial class InquiryWindowWindow : Window
     public InquiryWindowWindow()
     {
         InitializeComponent();
+        _windowDrag = new BorderlessWindowDragHelper(this);
         DataContext = _vm;
         DialogContent.ResultChosen += OnResultChosen;
 
