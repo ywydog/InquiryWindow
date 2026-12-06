@@ -203,7 +203,10 @@ xmlns:icons="clr-namespace:ClassIsland.Core.Icons;assembly=ClassIsland.Core"
   - 倒计时文案统一走 `Services/CountdownTextFormatter`；
   - 进度条样式状态由 `Models/CountdownPresentation` 提供，询问窗与多按钮询问的 ViewModel 共同继承；
   - 线性 / 环形 / 仅文字三种进度样式由 `Controls/CountdownIndicator` 渲染，窗口版与交互融合版共用。
-- 交互融合由 `InquiryWindowFusionOverlay` 实现：无边框、透明、置顶，贴合 `AppBase.Current.MainWindow` 的位置与尺寸；主轴窗口不可用时回退为居中独立窗口。
+- 交互融合由 `InquiryWindowFusionOverlay` 实现，窗口属性与 SystemTools 覆盖层保持一致：无边框、透明、置顶、不显示任务栏图标、手动定位、禁止缩放/最大化/最小化。
+  - 定位取 `PART_GridWrapper` 各实例屏幕矩形的并集（物理像素，按 `RenderScaling` 换算 DIP）；可见区域取不到时退回布局区域，仍失败则沿用上次成功结果。
+  - 不设置 `Owner`，避免 owned window 被宿主置顶 / 最小化连带处理；Windows 下用 `SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE)` 重新声明置顶，并在宿主激活时与 500 ms 定时器兜底，防止被同样置顶的主界面压住。
+  - 跟随宿主亮 / 暗主题；宿主主界面关闭、最小化或隐藏时关闭覆盖层，避免行动永久等待。
   - 询问窗覆盖层通过统一的 `Finish(result, closeOverlay)` 结束流程：停表、复位倒计时状态、返回结果，用户选择与外部关闭（Alt+F4 等）行为一致。
 - Markdown 渲染使用 `MarkdownScrollViewer`，关闭 `IsMarkdownRendered` 时切换为纯文本 `TextBlock`，两者互斥显示。
 

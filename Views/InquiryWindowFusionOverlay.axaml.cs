@@ -1,8 +1,10 @@
 using System;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ClassIsland.Core;
 using InquiryWindow.Actions;
@@ -24,7 +26,23 @@ namespace InquiryWindow.Views;
 /// </summary>
 public partial class InquiryWindowFusionOverlay : Window
 {
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoActivate = 0x0010;
+    private static readonly IntPtr HwndTopmost = new(-1);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(
+        IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
     private Window? _host;
+
+    /// <summary>
+    /// 主界面本身可能因「窗口置顶」设置不断重新声明置顶（ClassIsland 有前台/重排/定时巡检）。
+    /// 覆盖层以较低频率重新声明自己的置顶层级，避免被主界面压住；只在窗口可见期间运行。
+    /// </summary>
+    private readonly DispatcherTimer _topmostReassertTimer;
 
     public InquiryWindowFusionOverlay()
     {
@@ -32,6 +50,30 @@ public partial class InquiryWindowFusionOverlay : Window
         // 无边框在 XAML 中通过 WindowDecorations="None" 设置。
         TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
         Background = Brushes.Transparent;
+
+        _topmostReassertTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(500)
+        };
+        _topmostReassertTimer.Tick += (_, _) => EnsureTopmost();
+    }
+
+    protected override void OnOpened(EventArgs e)
+    {
+        base.OnOpened(e);
+        // 原生句柄在 Open 后才可用；再次声明置顶，避免被同样置顶的主界面压住。
+        EnsureTopmost();
+        if (OperatingSystem.IsWindows())
+        {
+            _topmostReassertTimer.Start();
+        }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _topmostReassertTimer.Stop();
+        DetachHost();
+        base.OnClosed(e);
     }
 
     /// <summary>
@@ -66,13 +108,20 @@ public partial class InquiryWindowFusionOverlay : Window
         }
 
         _host = host;
-        Owner = host;
+
+        // 不设置 Owner：与 SystemTools 覆盖层一致，用「手动定位 + 置顶」贴合主界面，
+        // 避免 owned window 在宿主置顶 / 最小化时被连带处理。
+        ApplyHostTheme(host);
         UpdateHostBounds();
 
         // 主界面被拖动 / 缩放 / 跨屏 DPI 变化时，覆盖层跟随移动，避免弹窗脱节。
         host.PositionChanged += OnHostPositionChanged;
         host.SizeChanged += OnHostSizeChanged;
         host.ScalingChanged += OnHostScalingChanged;
+        host.Activated += OnHostActivated;
+        host.Closed += OnHostClosed;
+        host.PropertyChanged += OnHostPropertyChanged;
+        host.ActualThemeVariantChanged += OnHostThemeChanged;
     }
 
     private void DetachHost()
@@ -85,13 +134,11 @@ public partial class InquiryWindowFusionOverlay : Window
         host.PositionChanged -= OnHostPositionChanged;
         host.SizeChanged -= OnHostSizeChanged;
         host.ScalingChanged -= OnHostScalingChanged;
+        host.Activated -= OnHostActivated;
+        host.Closed -= OnHostClosed;
+        host.PropertyChanged -= OnHostPropertyChanged;
+        host.ActualThemeVariantChanged -= OnHostThemeChanged;
         _host = null;
-    }
-
-    protected override void OnClosed(EventArgs e)
-    {
-        DetachHost();
-        base.OnClosed(e);
     }
 
     private void OnHostPositionChanged(object? sender, PixelPointEventArgs e) => UpdateHostBounds();
@@ -99,6 +146,95 @@ public partial class InquiryWindowFusionOverlay : Window
     private void OnHostSizeChanged(object? sender, SizeChangedEventArgs e) => UpdateHostBounds();
 
     private void OnHostScalingChanged(object? sender, EventArgs e) => UpdateHostBounds();
+
+    /// <summary>
+    /// 主界面被激活（例如用户点击主界面）时，同样置顶的覆盖层可能被压到下面。
+    /// 这里用原生 SetWindowPos 重新声明置顶，且不抢焦点。
+    /// </summary>
+    private void OnHostActivated(object? sender, EventArgs e)
+    {
+        Dispatcher.UIThread.Post(EnsureTopmost, DispatcherPriority.Background);
+    }
+
+    /// <summary>
+    /// 宿主主界面关闭后，未设置 Owner 的覆盖层必须主动关闭，否则行动会一直等待。
+    /// </summary>
+    private void OnHostClosed(object? sender, EventArgs e) => CloseFromHost();
+
+    private void OnHostPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Window.WindowStateProperty && _host?.WindowState == WindowState.Minimized)
+        {
+            // 主界面最小化后覆盖层不应独立留在桌面上。
+            CloseFromHost();
+        }
+        else if (e.Property == Visual.IsVisibleProperty && _host is { IsVisible: false })
+        {
+            CloseFromHost();
+        }
+    }
+
+    private void OnHostThemeChanged(object? sender, EventArgs e)
+    {
+        if (_host is { } host)
+        {
+            ApplyHostTheme(host);
+        }
+    }
+
+    /// <summary>让覆盖层跟随主界面的亮 / 暗主题，对话框内的主题资源才会正确取色。</summary>
+    private void ApplyHostTheme(Window host)
+    {
+        try
+        {
+            RequestedThemeVariant = host.ActualThemeVariant;
+        }
+        catch (InvalidOperationException)
+        {
+            // 宿主正在关闭等情况下忽略。
+        }
+    }
+
+    private void CloseFromHost()
+    {
+        try
+        {
+            Close();
+        }
+        catch (InvalidOperationException)
+        {
+            // 窗口未显示 / 已关闭。
+        }
+    }
+
+    /// <summary>
+    /// 用 Win32 SetWindowPos 重新声明置顶（SWP_NOACTIVATE，不改变当前焦点）。
+    /// 非 Windows 平台只依赖 Avalonia 的 Topmost 属性。
+    /// </summary>
+    private void EnsureTopmost()
+    {
+        if (!OperatingSystem.IsWindows() || !IsVisible)
+        {
+            return;
+        }
+
+        try
+        {
+            var handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            if (handle == IntPtr.Zero)
+            {
+                return;
+            }
+
+            SetWindowPos(
+                handle, HwndTopmost, 0, 0, 0, 0,
+                SwpNoSize | SwpNoMove | SwpNoActivate);
+        }
+        catch (Exception)
+        {
+            // 层级调整失败不应影响弹窗本身。
+        }
+    }
 
     private void UpdateHostBounds()
     {
@@ -115,12 +251,19 @@ public partial class InquiryWindowFusionOverlay : Window
                 Position = island.Position;
                 Width = Math.Max(1, island.Width / scaling);
                 Height = Math.Max(1, island.Height / scaling);
-                return;
+            }
+            else
+            {
+                Position = host.Position;
+                Width = Math.Max(1, host.Bounds.Width);
+                Height = Math.Max(1, host.Bounds.Height);
             }
 
-            Position = host.Position;
-            Width = Math.Max(1, host.Bounds.Width);
-            Height = Math.Max(1, host.Bounds.Height);
+            // 尺寸变化后重新声明置顶，避免原生窗口在调整 bounds 时掉到主界面下方。
+            if (IsVisible)
+            {
+                Dispatcher.UIThread.Post(EnsureTopmost, DispatcherPriority.Background);
+            }
         }
         catch (Exception)
         {
@@ -128,39 +271,52 @@ public partial class InquiryWindowFusionOverlay : Window
         }
     }
 
+    private static (PixelPoint Position, double Width, double Height)? _lastIslandRect;
+
     /// <summary>
-    /// 计算主界面可见区域（PART_GridWrapper 各实例的屏幕矩形的并集，单位为物理像素）。
-    /// ClassIsland 主窗口本身可能是带透明边距的容器，直接用 Window.Bounds 会让弹窗
-    /// 居中到透明区域，而不是用户看到的主界面卡片上。
+    /// 计算主界面可见区域（PART_GridWrapper 各实例的屏幕矩形并集，单位为物理像素）。
+    /// 与 SystemTools 的 MainWindowAreaService 一致：可见区域取不到时退回到布局区域，
+    /// 仍取不到则沿用上一次成功结果，避免主界面隐藏 / 最小化瞬间弹窗跳到错误位置。
     /// </summary>
     private static (PixelPoint Position, double Width, double Height)? GetIslandScreenRect(Window host)
     {
         try
         {
-            var rects = host.GetVisualDescendants()
-                .OfType<Grid>()
-                .Where(grid => grid.Name == "PART_GridWrapper" &&
-                               grid.IsEffectivelyVisible &&
-                               grid.Bounds.Width > 0 && grid.Bounds.Height > 0)
-                .Select(GetScreenRect)
-                .Where(rect => rect.Width > 0 && rect.Height > 0)
-                .ToList();
+            var rects = GetGridScreenRects(host, visibleOnly: true);
+            if (rects.Count == 0)
+            {
+                rects = GetGridScreenRects(host, visibleOnly: false);
+            }
 
             if (rects.Count == 0)
             {
-                return null;
+                return _lastIslandRect;
             }
 
             var left = rects.Min(rect => rect.X);
             var top = rects.Min(rect => rect.Y);
             var right = rects.Max(rect => rect.Right);
             var bottom = rects.Max(rect => rect.Bottom);
-            return (new PixelPoint(left, top), right - left, bottom - top);
+            var result = (new PixelPoint(left, top), right - left, bottom - top);
+            _lastIslandRect = result;
+            return result;
         }
         catch (InvalidOperationException)
         {
-            return null;
+            return _lastIslandRect;
         }
+    }
+
+    private static List<PixelRect> GetGridScreenRects(Window host, bool visibleOnly)
+    {
+        return host.GetVisualDescendants()
+            .OfType<Grid>()
+            .Where(grid => grid.Name == "PART_GridWrapper" &&
+                           (!visibleOnly || grid.IsEffectivelyVisible) &&
+                           grid.Bounds.Width > 0 && grid.Bounds.Height > 0)
+            .Select(GetScreenRect)
+            .Where(rect => rect.Width > 0 && rect.Height > 0)
+            .ToList();
     }
 
     private static PixelRect GetScreenRect(Control control)
@@ -202,6 +358,11 @@ public partial class InquiryWindowFusionOverlay : Window
         };
 
         var content = new InquiryWindowDialogContent { DataContext = vm };
+        if (overlay.ContentHost is null)
+        {
+            logger.LogError("[交互融合] 询问窗覆盖层缺少 ContentHost，回退为取消。");
+            return InquiryWindowResult.Cancel;
+        }
         overlay.ContentHost.Content = content;
 
         var tcs = new TaskCompletionSource<InquiryWindowResult>();
@@ -293,6 +454,12 @@ public partial class InquiryWindowFusionOverlay : Window
         var content = new MultiButtonPromptDialogContent { DataContext = vm };
         logger.LogInformation("[交互融合] 准备注入多按钮询问内容，ContentHost={ContentHost}。",
             overlay.ContentHost is null ? "null" : "ok");
+        if (overlay.ContentHost is null)
+        {
+            logger.LogError("[交互融合] 多按钮询问覆盖层缺少 ContentHost，已跳过本次弹窗。");
+            vm.Cleanup();
+            return;
+        }
         overlay.ContentHost.Content = content;
 
         // ViewModel 通过 RequestClose 请求关闭（用户点了某个按钮）。
