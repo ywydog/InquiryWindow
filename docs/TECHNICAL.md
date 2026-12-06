@@ -83,6 +83,7 @@ Action 元信息集中在 `Plugin.ActionRegistrations`（id / 名称 / 图标）
   - 强调样式：默认 / 系统高亮 / 自定义颜色。
   - 操作验证：通过宿主的 `AuthorizeService` 校验凭据；失败时按 `VerificationFailureBehavior` 保持弹窗或关闭。
 - 窗口级能力：
+  - 无标题栏（无系统 X / 最小化 / 最大化按钮），内容卡片自绘圆角背景。
   - 标题、主提示、副提示（支持 Markdown，可关闭渲染回退纯文本）。
   - 置顶、自定义尺寸。
   - 背景图片（Cover / Contain / Stretch / Tile），加载失败降级为纯色。
@@ -193,7 +194,7 @@ xmlns:icons="clr-namespace:ClassIsland.Core.Icons;assembly=ClassIsland.Core"
 
 ## 7. 窗口与交互实现
 
-- 弹窗基类为 `ci:MyWindow`（`MyWindow`），通过 `ShowDialogCompat` 统一选择 owner 并显示。
+- 独立弹窗（询问窗 / 多按钮询问）为无边框 `Window`：`WindowDecorations=None`、透明宿主、无标题栏，内容卡片自绘圆角；通过 `ShowDialogCompat` / `ShowDialog` 统一选择 owner 并显示。
 - 多按钮弹窗关闭规则：
   - 默认拦截 `Closing`，必须点弹窗按钮关闭；不存在“允许标题栏关闭”设置；
   - 不允许 Esc / Alt+F4 等快捷键关闭，只有弹窗按钮或自动执行能结束；

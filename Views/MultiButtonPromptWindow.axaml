@@ -1,23 +1,25 @@
-<ci:MyWindow x:Class="InquiryWindow.Views.MultiButtonPromptWindow"
-             xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ci="http://classisland.tech/schemas/xaml/core"
-             xmlns:views="clr-namespace:InquiryWindow.Views"
-             xmlns:vm="clr-namespace:InquiryWindow.ViewModels"
-             x:DataType="vm:MultiButtonPromptViewModel"
-             Width="500" Height="280"
-             MinHeight="220" MinWidth="360"
-             WindowStartupLocation="CenterScreen"
-             CanResize="True"
-             CanMinimize="False"
-             CanMaximize="False"
-             ShowInTaskbar="False"
-             Topmost="{Binding IsTopmost}"
-             ShowAsDialog="True">
+<Window x:Class="InquiryWindow.Views.MultiButtonPromptWindow"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:InquiryWindow.Views"
+        xmlns:vm="clr-namespace:InquiryWindow.ViewModels"
+        x:DataType="vm:MultiButtonPromptViewModel"
+        WindowDecorations="None"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent"
+        Width="500" Height="280"
+        MinHeight="220" MinWidth="360"
+        WindowStartupLocation="CenterScreen"
+        CanResize="True"
+        CanMinimize="False"
+        CanMaximize="False"
+        ShowInTaskbar="False"
+        Topmost="{Binding IsTopmost}">
 
     <!--
+        无标题栏窗口：没有系统 X / 最小化 / 最大化按钮。
         内容与「交互融合」覆盖层共用 MultiButtonPromptDialogContent，
         窗口版只负责窗口属性（置顶 / 尺寸 / 关闭拦截），避免两份 XAML 各改一套。
     -->
     <views:MultiButtonPromptDialogContent />
-</ci:MyWindow>
+</Window>

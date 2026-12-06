@@ -1,22 +1,24 @@
-<ci:MyWindow x:Class="InquiryWindow.Views.InquiryWindowWindow"
-             xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ci="http://classisland.tech/schemas/xaml/core"
-             xmlns:local="clr-namespace:InquiryWindow.Views"
-             Width="500" Height="240"
-             MinHeight="200"
-             WindowStartupLocation="CenterScreen"
-             CanResize="False"
-             CanMinimize="False"
-             CanMaximize="False"
-             ShowInTaskbar="False"
-             Topmost="True"
-             ShowAsDialog="True">
+<Window x:Class="InquiryWindow.Views.InquiryWindowWindow"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:InquiryWindow.Views"
+        WindowDecorations="None"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent"
+        Width="500" Height="240"
+        MinHeight="200"
+        WindowStartupLocation="CenterScreen"
+        CanResize="False"
+        CanMinimize="False"
+        CanMaximize="False"
+        ShowInTaskbar="False"
+        Topmost="True">
 
     <!--
+        无标题栏窗口：没有系统 X / 最小化 / 最大化按钮。
         内容与「交互融合」覆盖层共用 InquiryWindowDialogContent，
         避免窗口版与覆盖层版两份 XAML 各改一套。
         亚克力背景由 code-behind 通过该控件暴露的方法调整。
     -->
     <local:InquiryWindowDialogContent x:Name="DialogContent" />
-</ci:MyWindow>
+</Window>

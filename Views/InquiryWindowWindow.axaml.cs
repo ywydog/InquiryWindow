@@ -5,7 +5,6 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using ClassIsland.Core.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using InquiryWindow.Actions;
 using InquiryWindow.Models;
@@ -13,7 +12,7 @@ using InquiryWindow.Services;
 
 namespace InquiryWindow.Views;
 
-public partial class InquiryWindowWindow : MyWindow
+public partial class InquiryWindowWindow : Window
 {
     private readonly ViewModel _vm = new();
     private bool _allowClose;
@@ -203,8 +202,9 @@ public partial class InquiryWindowWindow : MyWindow
         {
             // 只调整透明度而亚克力本就未开启时，不能动背景，
             // 否则会把 XAML 里 DynamicResource 的常态底色清掉，弹窗变成透明/黑底。
-            TransparencyLevelHint = new[] { WindowTransparencyLevel.None };
-            ClearValue(BackgroundProperty);
+            // 无标题栏窗口始终需要透明宿主，才能露出卡片的圆角。
+            TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
+            Background = Brushes.Transparent;
 
             DialogContent.ResetContentBackground();
             _acrylicApplied = false;

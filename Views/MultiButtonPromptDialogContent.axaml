@@ -27,6 +27,7 @@
     </UserControl.Styles>
 
     <Border Padding="20" CornerRadius="8"
+            ClipToBounds="True"
             Background="{DynamicResource LayerFillColorAltBrush}">
         <Panel>
             <!-- 背景层（最底层）：有图时铺满。

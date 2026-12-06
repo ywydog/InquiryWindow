@@ -20,6 +20,7 @@
 
     <Border x:Name="ContentRoot"
             Padding="16" CornerRadius="8"
+            ClipToBounds="True"
             Background="{DynamicResource LayerFillColorAltBrush}">
         <Grid RowDefinitions="*,Auto">
 

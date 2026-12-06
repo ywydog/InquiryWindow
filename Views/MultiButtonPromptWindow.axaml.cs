@@ -2,12 +2,11 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using ClassIsland.Core;
-using ClassIsland.Core.Controls;
 using InquiryWindow.ViewModels;
 
 namespace InquiryWindow.Views;
 
-public partial class MultiButtonPromptWindow : MyWindow
+public partial class MultiButtonPromptWindow : Window
 {
     private MultiButtonPromptViewModel? _subscribedVm;
     private bool _allowClose;
