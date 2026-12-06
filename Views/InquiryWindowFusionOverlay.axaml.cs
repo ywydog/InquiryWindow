@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ClassIsland.Core;
@@ -405,19 +406,22 @@ public partial class InquiryWindowFusionOverlay : Window
         ILogger logger,
         string titleResolved,
         string bodyResolved,
-        bool hasPath)
+        bool hasPath,
+        Bitmap? icon)
     {
-        var overlay = new InquiryWindowFusionOverlay();
+        var overlay = new InquiryWindowFusionOverlay
+        {
+            Title = settings.WindowTitle
+        };
 
         var vm = new InquiryWindowWindow.ViewModel
         {
-            DialogTitleSmall = titleResolved,
+            WindowCaption = settings.WindowTitle,
             DialogTitle = titleResolved,
             DialogBody = bodyResolved,
             PathText = settings.TargetPath,
             IsPathVisible = settings.ShowPath && hasPath,
-            Icon = null,
-            IsIconVisible = false,
+            Icon = icon,
             CanExecute = hasPath,
             CountdownBarStyleIndex = settings.CountdownBarStyleIndex,
         };
@@ -522,7 +526,10 @@ public partial class InquiryWindowFusionOverlay : Window
     public static async Task ShowMultiButtonPromptAsync(MultiButtonPromptViewModel vm, ILogger logger)
     {
         logger.LogInformation("[交互融合] 显示「多按钮询问」覆盖窗口，按钮数={Count}。", vm.Buttons?.Count ?? 0);
-        var overlay = new InquiryWindowFusionOverlay();
+        var overlay = new InquiryWindowFusionOverlay
+        {
+            Title = vm.Title
+        };
 
         var content = new MultiButtonPromptDialogContent { DataContext = vm };
         logger.LogInformation("[交互融合] 准备注入多按钮询问内容，ContentHost={ContentHost}。",

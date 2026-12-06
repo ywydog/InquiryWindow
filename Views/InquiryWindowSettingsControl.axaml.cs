@@ -5,6 +5,7 @@ using ClassIsland.Core;
 using ClassIsland.Core.Abstractions.Controls;
 using ClassIsland.Core.Controls;
 using InquiryWindow.Models;
+using InquiryWindow.Services;
 
 namespace InquiryWindow.Views;
 
@@ -69,11 +70,13 @@ public partial class InquiryWindowSettingsControl : ActionSettingsControlBase<In
         var window = new InquiryWindowWindow
         {
             WindowTitle = Settings.WindowTitle,
-            DialogTitleSmall = Settings.DialogTitle,
             DialogTitle = Settings.DialogTitle,
             DialogBody = Settings.DialogBody ?? "",
             PathText = Settings.TargetPath,
             IsPathVisible = Settings.ShowPath && !string.IsNullOrWhiteSpace(Settings.TargetPath),
+            Icon = Settings.ShowIcon && !string.IsNullOrWhiteSpace(Settings.TargetPath)
+                ? IconExtractorService.TryExtract(Settings.TargetPath)
+                : null,
             CanExecute = !string.IsNullOrWhiteSpace(Settings.TargetPath),
             IsPreviewMode = true
         };

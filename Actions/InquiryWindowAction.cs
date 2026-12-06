@@ -39,7 +39,7 @@ public class InquiryWindowAction(
 
         // 3. 提取图标（仅在 ShowIcon=true 且是 .exe 时提取）
         Bitmap? icon = null;
-        if (Settings.ShowIcon && hasPath && !Settings.IsInteractiveFusion)
+        if (Settings.ShowIcon && hasPath)
         {
             icon = IconExtractorService.TryExtract(Settings.TargetPath);
             logger.LogDebug("图标提取{Result}", icon != null ? "成功" : "失败或目标非 .exe");
@@ -50,7 +50,7 @@ public class InquiryWindowAction(
         {
             // 5.0 「交互融合」模式：把询问内容融合到 ClassIsland 主界面覆盖层显示（而非独立窗口）
             result = await InquiryWindowFusionOverlay.ShowInquiryWindowAsync(
-                Settings, logger, titleResolved, bodyResolved, hasPath);
+                Settings, logger, titleResolved, bodyResolved, hasPath, icon);
             logger.LogDebug("交互融合模式：用户选择：{Result}", result == InquiryWindowResult.Execute ? "执行" : "取消");
         }
         else
@@ -59,13 +59,11 @@ public class InquiryWindowAction(
             var window = new InquiryWindowWindow
             {
                 WindowTitle      = Settings.WindowTitle,
-                DialogTitleSmall = titleResolved,
                 DialogTitle      = titleResolved,
                 DialogBody       = bodyResolved,
                 PathText         = Settings.TargetPath,
                 IsPathVisible    = Settings.ShowPath && hasPath,
                 Icon             = icon,
-                IsIconVisible    = icon != null,
                 CanExecute       = hasPath
             };
 

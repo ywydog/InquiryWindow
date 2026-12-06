@@ -54,16 +54,26 @@ public partial class InquiryWindowWindow : Window
         });
     }
 
+    /// <summary>
+    /// OS 窗口标题。无标题栏时主要供系统识别窗口；顶部小标题见 <see cref="WindowCaption"/>。
+    /// </summary>
     public string WindowTitle
     {
         get => Title ?? "";
-        set => Title = value;
+        set
+        {
+            Title = value;
+            if (string.IsNullOrEmpty(_vm.WindowCaption))
+            {
+                _vm.WindowCaption = value;
+            }
+        }
     }
 
-    public string DialogTitleSmall
+    public string WindowCaption
     {
-        get => _vm.DialogTitleSmall;
-        set => _vm.DialogTitleSmall = value;
+        get => _vm.WindowCaption;
+        set => _vm.WindowCaption = value;
     }
 
     public string DialogTitle
@@ -93,17 +103,7 @@ public partial class InquiryWindowWindow : Window
     public new Bitmap? Icon
     {
         get => _vm.Icon;
-        set
-        {
-            _vm.Icon = value;
-            _vm.IsIconVisible = value != null;
-        }
-    }
-
-    public bool IsIconVisible
-    {
-        get => _vm.IsIconVisible;
-        set => _vm.IsIconVisible = value;
+        set => _vm.Icon = value;
     }
 
     public bool CanExecute
@@ -305,13 +305,18 @@ public partial class InquiryWindowWindow : Window
 
     public partial class ViewModel : CountdownPresentation
     {
-        [ObservableProperty] private string _dialogTitleSmall = "";
+        [ObservableProperty] private string _windowCaption = "";
         [ObservableProperty] private string _dialogTitle = "";
         [ObservableProperty] private string _dialogBody = "";
         [ObservableProperty] private string _pathText = "";
         [ObservableProperty] private bool _isPathVisible;
         [ObservableProperty] private Bitmap? _icon;
         [ObservableProperty] private bool _isIconVisible;
+
+        partial void OnIconChanged(Bitmap? value)
+        {
+            IsIconVisible = value is not null;
+        }
         [ObservableProperty] private bool _canExecute = true;
         [ObservableProperty] private bool _isAutoExecuteActive;
         [ObservableProperty] private string _countdownText = string.Empty;

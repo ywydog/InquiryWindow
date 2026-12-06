@@ -4,6 +4,7 @@
         xmlns:views="clr-namespace:InquiryWindow.Views"
         xmlns:vm="clr-namespace:InquiryWindow.ViewModels"
         x:DataType="vm:MultiButtonPromptViewModel"
+        Title="ClassIsland - 多按钮询问"
         WindowDecorations="None"
         TransparencyLevelHint="Transparent"
         Background="Transparent"

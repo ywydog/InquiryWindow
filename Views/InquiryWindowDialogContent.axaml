@@ -9,9 +9,7 @@
              x:DataType="vm:InquiryWindowWindow+ViewModel">
 
     <!--
-        「询问窗」弹窗内容（桌面版「交互融合」覆盖窗口专用）。
-        从 InquiryWindowWindow.axaml 抽取出来，供 InquiryWindowFusionOverlay 承载，
-        使询问内容可以融合到 ClassIsland 主界面覆盖层显示（而非独立窗口）。
+        「询问窗」弹窗内容（独立窗口与桌面版「交互融合」覆盖窗口共用）。
         按钮点击通过 ResultChosen 事件通知宿主关闭并返回结果。
     -->
     <UserControl.Styles>
@@ -31,11 +29,12 @@
                           HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
 
-                    <!-- 弹窗标题小字（过长时换行） -->
-                    <TextBlock Text="{Binding DialogTitleSmall}"
+                    <!-- 弹窗窗口标题小字（与主标题分开；为空时隐藏） -->
+                    <TextBlock Text="{Binding WindowCaption}"
                                FontSize="14"
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               IsVisible="{Binding WindowCaption, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                Margin="0,0,0,8" />
 
                     <!-- 主标题 + 图标（标题过长时换行而不是被裁切） -->

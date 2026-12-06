@@ -189,7 +189,7 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
 
     /// <summary>
     /// 提示文本是否按 Markdown 渲染（对应「详细设置 → 弹窗行为 → 所有 Markdown 渲染」）。
-    /// 关闭时主提示 / 副提示以纯文本显示。
+    /// 禁用 Markdown 渲染时主提示 / 副提示以纯文本显示。
     /// </summary>
     public bool IsMarkdownRendered => _settings.IsMarkdownRendered;
 

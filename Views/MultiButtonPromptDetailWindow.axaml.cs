@@ -20,7 +20,7 @@ using Microsoft.Extensions.Logging;
 namespace InquiryWindow.Views;
 
 /// <summary>
-/// 多按钮询问行动 · 详细设置（独立窗口）。
+/// 多按钮询问 · 详细设置（独立窗口）。
 /// 参照 <c>multi-button-prompt-detailed-window.html</c> 设计稿：
 /// <list type="bullet">
 ///   <item>左侧：窗口设置（弹窗基础 / 倒计时 / 弹窗行为 / 窗口大小 / 交互融合）</item>
@@ -235,7 +235,7 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
         base.OnApplyTemplate(e);
-        _logger?.LogInformation("[多按钮详细设置] 显示「多按钮询问行动 · 详细设置」窗口，开始加载按钮列表。");
+        _logger?.LogInformation("[多按钮详细设置] 显示「多按钮询问 · 详细设置」窗口，开始加载按钮列表。");
         // 窗口加载时刷新一次列表 + 背景预览
         Dispatcher.UIThread.Post(() =>
         {

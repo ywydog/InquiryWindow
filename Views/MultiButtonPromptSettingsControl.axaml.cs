@@ -52,7 +52,7 @@ public partial class MultiButtonPromptSettingsControl : ActionSettingsControlBas
 
     /// <summary>
     /// 参照 <c>YesNoDialogRuleSettingsControl.ShowSettingsButton_OnClick</c> 的触发模式，
-    /// 这里把抽屉内容换成"独立窗口"（多按钮询问行动 · 详细设置）。
+    /// 这里把抽屉内容换成"独立窗口"（多按钮询问 · 详细设置）。
     /// 窗口会与本设置共享同一个 <see cref="MultiButtonPromptSettings"/> 实例，
     /// 所以窗口内的改动会立刻反映回抽屉。
     /// </summary>
@@ -69,7 +69,7 @@ public partial class MultiButtonPromptSettingsControl : ActionSettingsControlBas
                 var dialog = new FAContentDialog
                 {
                     Title = "暂不可用",
-                    Content = "「多按钮询问行动 · 详细设置」需要打开独立窗口进行编辑，目前在 Android 平台暂不支持。请直接在本设置面板中编辑按钮（点击下方按钮的 Expander 展开后可重命名、改图标、插入预设）。",
+                    Content = "「多按钮询问 · 详细设置」需要打开独立窗口进行编辑，目前在 Android 平台暂不支持。请直接在本设置面板中编辑按钮（点击下方按钮的 Expander 展开后可重命名、改图标、插入预设）。",
                     PrimaryButtonText = "好的",
                     DefaultButton = FAContentDialogButton.Primary
                 };
@@ -80,12 +80,12 @@ public partial class MultiButtonPromptSettingsControl : ActionSettingsControlBas
             var win = new MultiButtonPromptDetailWindow(Settings);
             IAppHost.TryGetService<ILoggerFactory>()
                 ?.CreateLogger("InquiryWindow.MultiButtonPromptSettingsControl")
-                .LogInformation("打开「多按钮询问行动 · 详细设置」窗口，按钮数={Count}。", Settings.Buttons.Count);
+                .LogInformation("打开「多按钮询问 · 详细设置」窗口，按钮数={Count}。", Settings.Buttons.Count);
             await win.ShowDialogCompat();
         }
         catch (Exception ex)
         {
-            LogError(ex, "打开「多按钮询问行动 · 详细设置」窗口失败。");
+            LogError(ex, "打开「多按钮询问 · 详细设置」窗口失败。");
         }
     }
 

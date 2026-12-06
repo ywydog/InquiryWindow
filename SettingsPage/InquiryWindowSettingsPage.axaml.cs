@@ -39,7 +39,7 @@ public partial class InquiryWindowSettingsPage : SettingsPageBase
         var window = new InquiryWindowWindow
         {
             WindowTitle      = "预览 - 询问窗效果",
-            DialogTitleSmall = "预览",
+            WindowCaption    = "预览",
             DialogTitle      = "这就是你的弹窗效果",
             DialogBody       = "调整左侧的「弹窗外观」设置，再点「预览」即可看到变化。\n\n点「看完了」关闭预览。",
             IsPreviewMode    = true,

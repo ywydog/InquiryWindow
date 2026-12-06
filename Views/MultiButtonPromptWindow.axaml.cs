@@ -19,7 +19,7 @@ public partial class MultiButtonPromptWindow : Window
         _windowDrag = new BorderlessWindowDragHelper(this);
         DataContextChanged += OnDataContextChanged;
 
-        // 窗口守卫：不允许 Esc / Alt+F4 等快捷键关闭，标题栏关闭按钮也会被拦截。
+        // 窗口守卫：不允许 Esc / Alt+F4 等快捷键关闭。
         // 只有弹窗内部按钮或自动执行通过 RequestClose 走 _allowClose 才能真正关闭。
         Closing += (_, e) =>
         {
@@ -47,8 +47,7 @@ public partial class MultiButtonPromptWindow : Window
     }
 
     /// <summary>
-    /// OS 窗口标题栏文字。包一层是因为 <see cref="MyWindow"/> 的 Title 是自定义 DP，
-    /// 直接绑 {Binding Title} 不一定会推送；v1 也是这种写法。
+    /// OS 窗口标题。无标题栏时主要供系统识别窗口；内容区顶部小标题由弹窗自行绘制。
     /// </summary>
     public string WindowTitle
     {

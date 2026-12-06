@@ -5,19 +5,20 @@ namespace InquiryWindow.Models;
 public partial class InquiryWindowActionSettings : ObservableObject
 {
     /// <summary>
-    /// OS 窗口标题栏文字（任务栏/任务切换器可见）。不支持变量替换。
+    /// 窗口标题：显示在弹窗顶部的小标题，同时作为 OS 窗口标题。
+    /// 不支持变量替换。
     /// </summary>
     [ObservableProperty]
     private string _windowTitle = "ClassIsland - 询问窗";
 
     /// <summary>
-    /// 窗口内顶部小标题。支持变量替换。
+    /// 弹窗主标题。支持变量替换。
     /// </summary>
     [ObservableProperty]
     private string _dialogTitle = "是否执行以下操作？";
 
     /// <summary>
-    /// 窗口正文（多行）。支持变量替换。
+    /// 弹窗正文（多行）。支持变量替换。
     /// </summary>
     [ObservableProperty]
     private string _dialogBody = "";

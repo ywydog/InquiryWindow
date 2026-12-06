@@ -37,7 +37,7 @@
         <StackPanel Margin="12" Spacing="12">
 
             <StackPanel Spacing="4">
-                <TextBlock Text="窗口标题 (OS 标题栏)" FontSize="12"
+                <TextBlock Text="窗口标题（弹窗顶部小字）" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <TextBox Text="{Binding Settings.Title, Mode=TwoWay}" />
             </StackPanel>

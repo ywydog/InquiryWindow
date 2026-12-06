@@ -48,7 +48,7 @@
 
             <controls:FASettingsExpander IconSource="{ci:FluentIconSource {x:Static icons:FluentIcons.SettingsRegular}}"
                                        Header="弹窗外观"
-                                       Description="为询问窗启用亚克力模糊背景，并调整色调不透明度。">
+                                       Description="为独立询问窗启用亚克力模糊背景，并调整色调不透明度（交互融合模式不使用该背景）。">
                 <StackPanel Spacing="12" Margin="0,4,0,0">
                     <ToggleSwitch x:Name="AcrylicToggle"
                                   IsChecked="{Binding UseAcrylicBackground, Mode=TwoWay}"

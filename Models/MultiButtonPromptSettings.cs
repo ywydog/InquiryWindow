@@ -14,9 +14,11 @@ namespace InquiryWindow.Models;
 /// </summary>
 public partial class MultiButtonPromptSettings : ObservableObject, IJsonOnDeserialized
 {
-    /// <summary>OS 窗口标题栏文字。</summary>
+    /// <summary>
+    /// 窗口标题：显示在弹窗顶部的小标题，同时作为 OS 窗口标题。
+    /// </summary>
     [ObservableProperty]
-    private string _title = "ClassIsland - 询问";
+    private string _title = "ClassIsland - 多按钮询问";
 
     /// <summary>窗口内主提示文本。</summary>
     [ObservableProperty]

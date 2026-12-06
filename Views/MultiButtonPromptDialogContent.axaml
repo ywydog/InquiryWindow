@@ -12,10 +12,9 @@
              x:DataType="vm:MultiButtonPromptViewModel">
 
     <!--
-        「多按钮询问」弹窗内容（桌面版「交互融合」覆盖窗口专用）。
-        从 MultiButtonPromptWindow.axaml 抽取，供 InquiryWindowFusionOverlay 承载，
-        使询问内容可以融合到 ClassIsland 主界面覆盖层显示（而非独立窗口）。
-        原 Window 上的 $parent[Window] 绑定改为 $parent[UserControl]。
+        「多按钮询问」弹窗内容（独立窗口与桌面版「交互融合」覆盖窗口共用）。
+        窗口/覆盖层只负责宿主属性（置顶 / 尺寸 / 关闭拦截），
+        内容按钮通过 $parent[UserControl].DataContext.PressButtonCommand 触发。
     -->
     <UserControl.Styles>
         <StyleInclude Source="avares://ClassIsland.Core/Themes/RichTextStyles.axaml" />
@@ -51,6 +50,14 @@
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
+
+                        <!-- 窗口标题小字（与主提示分开；为空时隐藏） -->
+                        <TextBlock Text="{Binding Title}"
+                                   FontSize="14"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   IsVisible="{Binding Title, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                   Margin="0,0,0,8" />
 
                         <!-- 主提示（Markdown 渲染；MaxHeight 为护栏，防止单个长文档挤占全部高度） -->
                         <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,14">

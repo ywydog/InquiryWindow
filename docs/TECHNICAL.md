@@ -68,8 +68,9 @@ Action 元信息集中在 `Plugin.ActionRegistrations`（id / 名称 / 图标）
 ### 4.1 询问窗 `action.inquiryWindow`
 
 - 设置类型：`InquiryWindowActionSettings`。
-- 支持变量：`{time}` `{date}` `{subject}` `{nextSubject}`，由 `VariableReplacer` 替换。
-- 目标路径可为 `.exe` / 任意文件 / 文件夹；`.exe` 可按开关提取关联图标（仅 Windows）。
+- 支持变量：弹窗主标题与正文可用 `{time}` `{date}` `{subject}` `{nextSubject}`，由 `VariableReplacer` 替换。
+- 窗口标题（`WindowTitle`）同时作为弹窗顶部小字与 OS 窗口标题，不支持变量；弹窗主标题（`DialogTitle`）是内容区主标题。
+- 目标路径可为 `.exe` / 任意文件 / 文件夹；`.exe` 可按开关提取关联图标（仅 Windows，独立窗口与交互融合均显示）。
 - 默认打开独立窗口；开启 `IsInteractiveFusion` 后改为贴合 ClassIsland 主界面的覆盖层。
 - 支持自动执行倒计时与亚克力背景（背景参数来自插件级 `PluginSettings`）。
 - Windows 专用（`[SupportedOSPlatform("windows")]`）。
@@ -84,7 +85,8 @@ Action 元信息集中在 `Plugin.ActionRegistrations`（id / 名称 / 图标）
   - 操作验证：通过宿主的 `AuthorizeService` 校验凭据；失败时按 `VerificationFailureBehavior` 保持弹窗或关闭。
 - 窗口级能力：
   - 无标题栏（无系统 X / 最小化 / 最大化按钮），内容卡片自绘圆角背景。
-  - 标题、主提示、副提示（支持 Markdown，可关闭渲染回退纯文本）。
+  - 窗口标题（弹窗顶部小字，同时作为 OS 窗口标题）、主提示、副提示（支持 Markdown，可关闭渲染回退纯文本）。
+  - 弹窗图标（图标表达式，独立窗口与交互融合均显示）。
   - 置顶、自定义尺寸。
   - 背景图片（Cover / Contain / Stretch / Tile），加载失败降级为纯色。
   - 自动执行：倒计时结束后触发指定按钮的 Action 链或「无事发生」。
