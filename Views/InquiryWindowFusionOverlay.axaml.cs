@@ -20,8 +20,8 @@ namespace InquiryWindow.Views;
 ///
 /// <para>
 /// 参考 SystemTools 语音对话覆盖层的思路：无边框、透明背景、置顶、不显示任务栏图标，
-/// 并贴合 ClassIsland 主界面的位置与尺寸，把询问内容（询问窗 / 多按钮询问）融合到
-/// 主界面覆盖层显示，而不是打开独立弹窗窗口。由「交互融合」开关（默认关闭）控制启用。
+/// 显示期间临时隐藏 ClassIsland 主界面，并把询问内容（询问窗 / 多按钮询问）贴合到
+/// 主界面所在区域显示，而不是打开独立弹窗窗口。由「交互融合」开关（默认关闭）控制启用。
 /// </para>
 /// </summary>
 public partial class InquiryWindowFusionOverlay : Window
@@ -37,6 +37,12 @@ public partial class InquiryWindowFusionOverlay : Window
         IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
 
     private Window? _host;
+
+    /// <summary>覆盖层显示期间临时隐藏主界面的守卫；关闭时恢复可见性。</summary>
+    private MainWindowVisibilityGuard? _mainWindowVisibility;
+
+    /// <summary>窗口已进入关闭流程，忽略宿主后续的尺寸 / 位置通知。</summary>
+    private bool _isClosed;
 
     /// <summary>
     /// 主界面本身可能因「窗口置顶」设置不断重新声明置顶（ClassIsland 有前台/重排/定时巡检）。
@@ -71,9 +77,20 @@ public partial class InquiryWindowFusionOverlay : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _isClosed = true;
         _topmostReassertTimer.Stop();
+        RestoreMainWindowVisibility();
         DetachHost();
         base.OnClosed(e);
+    }
+
+    /// <summary>
+    /// 恢复 ClassIsland 主界面可见性。可在关闭窗口、显示失败等多个收尾路径重复调用。
+    /// </summary>
+    public void RestoreMainWindowVisibility()
+    {
+        _mainWindowVisibility?.Dispose();
+        _mainWindowVisibility = null;
     }
 
     /// <summary>
@@ -94,7 +111,7 @@ public partial class InquiryWindowFusionOverlay : Window
     /// 与 SystemTools 覆盖层一致：优先取主界面实际可见区域（PART_GridWrapper 的并集），
     /// 并考虑 DPI 缩放；宿主不可用时回退到屏幕居中。
     /// </summary>
-    private void AttachToHost(Window? host)
+    private void AttachToHost(Window? host, ILogger? logger)
     {
         if (host is null)
         {
@@ -113,6 +130,9 @@ public partial class InquiryWindowFusionOverlay : Window
         // 避免 owned window 在宿主置顶 / 最小化时被连带处理。
         ApplyHostTheme(host);
         UpdateHostBounds();
+
+        // 先取好主界面几何，再隐藏主界面内容；关闭覆盖层时恢复。
+        _mainWindowVisibility = MainWindowVisibilityGuard.Hide(logger);
 
         // 主界面被拖动 / 缩放 / 跨屏 DPI 变化时，覆盖层跟随移动，避免弹窗脱节。
         host.PositionChanged += OnHostPositionChanged;
@@ -238,7 +258,8 @@ public partial class InquiryWindowFusionOverlay : Window
 
     private void UpdateHostBounds()
     {
-        if (_host is not { } host)
+        // 关闭过程中 / 隐藏主界面期间，宿主可能因内容折叠触发尺寸变化，不能据此缩放覆盖层。
+        if (_host is not { } host || _isClosed || _mainWindowVisibility is not null)
         {
             return;
         }
@@ -342,7 +363,6 @@ public partial class InquiryWindowFusionOverlay : Window
         bool hasPath)
     {
         var overlay = new InquiryWindowFusionOverlay();
-        overlay.AttachToHost(GetHostWindow());
 
         var vm = new InquiryWindowWindow.ViewModel
         {
@@ -365,80 +385,90 @@ public partial class InquiryWindowFusionOverlay : Window
         }
         overlay.ContentHost.Content = content;
 
-        var tcs = new TaskCompletionSource<InquiryWindowResult>();
-        SmoothCountdown? countdown = null;
-
-        // 覆盖窗口可能尚未显示就失败，Close() 需要容忍这种情况。
-        void CloseOverlay()
-        {
-            try
-            {
-                overlay.Close();
-            }
-            catch (InvalidOperationException)
-            {
-                // 窗口未显示 / 已关闭。
-            }
-        }
-
-        // 统一结束流程：无论用户选择、倒计时归零还是窗口被外部关闭，
-        // 都先停表并复位倒计时状态，再返回结果；需要时关闭覆盖层。
-        void Finish(InquiryWindowResult result, bool closeOverlay)
-        {
-            if (tcs.Task.IsCompleted)
-            {
-                return;
-            }
-
-            countdown?.Stop();
-            countdown = null;
-            vm.IsAutoExecuteActive = false;
-            vm.AutoExecuteRemainingSeconds = 0;
-            vm.CountdownText = string.Empty;
-            tcs.TrySetResult(result);
-
-            if (closeOverlay)
-            {
-                CloseOverlay();
-            }
-        }
-
-        // 任何途径关闭（含 Alt+F4 等）都兜底为「取消」；窗口已在关闭中，不再重复 Close。
-        overlay.Closing += (_, _) => Finish(InquiryWindowResult.Cancel, closeOverlay: false);
-
-        Action<InquiryWindowResult> onResultChosen = result => Finish(result, closeOverlay: true);
-        content.ResultChosen += onResultChosen;
-
-        // 自动执行倒计时：归零时等效「执行」。
-        if (settings.IsAutoExecuteEnabled && hasPath)
-        {
-            var seconds = Math.Max(1, (int)Math.Ceiling(settings.AutoExecuteSeconds));
-            vm.IsAutoExecuteActive = true;
-            vm.AutoExecuteMaxSeconds = seconds;
-            vm.AutoExecuteRemainingSeconds = seconds;
-            vm.CountdownText = CountdownTextFormatter.Format(seconds);
-
-            countdown = new SmoothCountdown(seconds);
-            countdown.FrameChanged += remaining => vm.AutoExecuteRemainingSeconds = remaining;
-            countdown.SecondChanged += remaining => vm.CountdownText = CountdownTextFormatter.Format(remaining);
-            countdown.Completed += () => Finish(InquiryWindowResult.Execute, closeOverlay: true);
-            countdown.Start();
-        }
+        // 内容就绪后再定位并隐藏主界面，避免中途提前返回导致主界面停留在隐藏状态。
+        overlay.AttachToHost(GetHostWindow(), logger);
 
         try
         {
-            overlay.Show();
-            overlay.Activate();
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "交互融合模式下显示「询问窗」弹窗失败，回退为取消。");
-            Finish(InquiryWindowResult.Cancel, closeOverlay: true);
-        }
+            var tcs = new TaskCompletionSource<InquiryWindowResult>();
+            SmoothCountdown? countdown = null;
 
-        var result = await tcs.Task;
-        content.ResultChosen -= onResultChosen;
-        return result;
+            // 覆盖窗口可能尚未显示就失败，Close() 需要容忍这种情况。
+            void CloseOverlay()
+            {
+                try
+                {
+                    overlay.Close();
+                }
+                catch (InvalidOperationException)
+                {
+                    // 窗口未显示 / 已关闭。
+                }
+            }
+
+            // 统一结束流程：无论用户选择、倒计时归零还是窗口被外部关闭，
+            // 都先停表并复位倒计时状态，再返回结果；需要时关闭覆盖层。
+            void Finish(InquiryWindowResult result, bool closeOverlay)
+            {
+                if (tcs.Task.IsCompleted)
+                {
+                    return;
+                }
+
+                countdown?.Stop();
+                countdown = null;
+                vm.IsAutoExecuteActive = false;
+                vm.AutoExecuteRemainingSeconds = 0;
+                vm.CountdownText = string.Empty;
+                tcs.TrySetResult(result);
+
+                if (closeOverlay)
+                {
+                    CloseOverlay();
+                }
+            }
+
+            // 任何途径关闭（含 Alt+F4 等）都兜底为「取消」；窗口已在关闭中，不再重复 Close。
+            overlay.Closing += (_, _) => Finish(InquiryWindowResult.Cancel, closeOverlay: false);
+
+            Action<InquiryWindowResult> onResultChosen = result => Finish(result, closeOverlay: true);
+            content.ResultChosen += onResultChosen;
+
+            // 自动执行倒计时：归零时等效「执行」。
+            if (settings.IsAutoExecuteEnabled && hasPath)
+            {
+                var seconds = Math.Max(1, (int)Math.Ceiling(settings.AutoExecuteSeconds));
+                vm.IsAutoExecuteActive = true;
+                vm.AutoExecuteMaxSeconds = seconds;
+                vm.AutoExecuteRemainingSeconds = seconds;
+                vm.CountdownText = CountdownTextFormatter.Format(seconds);
+
+                countdown = new SmoothCountdown(seconds);
+                countdown.FrameChanged += remaining => vm.AutoExecuteRemainingSeconds = remaining;
+                countdown.SecondChanged += remaining => vm.CountdownText = CountdownTextFormatter.Format(remaining);
+                countdown.Completed += () => Finish(InquiryWindowResult.Execute, closeOverlay: true);
+                countdown.Start();
+            }
+
+            try
+            {
+                overlay.Show();
+                overlay.Activate();
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "交互融合模式下显示「询问窗」弹窗失败，回退为取消。");
+                Finish(InquiryWindowResult.Cancel, closeOverlay: true);
+            }
+
+            var result = await tcs.Task;
+            content.ResultChosen -= onResultChosen;
+            return result;
+        }
+        finally
+        {
+            overlay.RestoreMainWindowVisibility();
+        }
     }
 
     /// <summary>
@@ -449,7 +479,6 @@ public partial class InquiryWindowFusionOverlay : Window
     {
         logger.LogInformation("[交互融合] 显示「多按钮询问」覆盖窗口，按钮数={Count}。", vm.Buttons?.Count ?? 0);
         var overlay = new InquiryWindowFusionOverlay();
-        overlay.AttachToHost(GetHostWindow());
 
         var content = new MultiButtonPromptDialogContent { DataContext = vm };
         logger.LogInformation("[交互融合] 准备注入多按钮询问内容，ContentHost={ContentHost}。",
@@ -462,41 +491,52 @@ public partial class InquiryWindowFusionOverlay : Window
         }
         overlay.ContentHost.Content = content;
 
+        // 内容就绪后再定位并隐藏主界面，避免中途提前返回导致主界面停留在隐藏状态。
+        overlay.AttachToHost(GetHostWindow(), logger);
+
         // ViewModel 通过 RequestClose 请求关闭（用户点了某个按钮）。
         void OnRequestClose() => overlay.Close();
-        vm.RequestClose += OnRequestClose;
-
-        var tcs = new TaskCompletionSource();
-        overlay.Closed += (_, _) => tcs.TrySetResult();
-
-        // 自动执行倒计时（与桌面版一致，由 ViewModel 驱动）。
-        vm.StartAutoExecuteCountdown();
-        // 弹窗打开即启动交互倒计时：为启用了「交互倒计时」的按钮锁定 N 秒。
-        vm.StartInteractionCountdowns();
 
         try
         {
-            overlay.Show();
-            overlay.Activate();
-            logger.LogInformation("[交互融合] 多按钮询问覆盖窗口已成功显示。");
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "交互融合模式下显示「多按钮询问」弹窗失败。");
-            // 显示失败时窗口不会触发 Closed，必须主动结束等待，否则行动会永久挂起。
-            tcs.TrySetResult();
+            vm.RequestClose += OnRequestClose;
+
+            var tcs = new TaskCompletionSource();
+            overlay.Closed += (_, _) => tcs.TrySetResult();
+
+            // 自动执行倒计时（与桌面版一致，由 ViewModel 驱动）。
+            vm.StartAutoExecuteCountdown();
+            // 弹窗打开即启动交互倒计时：为启用了「交互倒计时」的按钮锁定 N 秒。
+            vm.StartInteractionCountdowns();
+
             try
             {
-                overlay.Close();
+                overlay.Show();
+                overlay.Activate();
+                logger.LogInformation("[交互融合] 多按钮询问覆盖窗口已成功显示。");
             }
-            catch (InvalidOperationException)
+            catch (Exception ex)
             {
-                // 窗口未显示 / 已关闭。
+                logger.LogError(ex, "交互融合模式下显示「多按钮询问」弹窗失败。");
+                // 显示失败时窗口不会触发 Closed，必须主动结束等待，否则行动会永久挂起。
+                tcs.TrySetResult();
+                try
+                {
+                    overlay.Close();
+                }
+                catch (InvalidOperationException)
+                {
+                    // 窗口未显示 / 已关闭。
+                }
             }
-        }
 
-        await tcs.Task;
-        vm.RequestClose -= OnRequestClose;
-        vm.Cleanup();
+            await tcs.Task;
+        }
+        finally
+        {
+            vm.RequestClose -= OnRequestClose;
+            vm.Cleanup();
+            overlay.RestoreMainWindowVisibility();
+        }
     }
 }

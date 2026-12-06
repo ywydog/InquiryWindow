@@ -204,6 +204,7 @@ xmlns:icons="clr-namespace:ClassIsland.Core.Icons;assembly=ClassIsland.Core"
   - 进度条样式状态由 `Models/CountdownPresentation` 提供，询问窗与多按钮询问的 ViewModel 共同继承；
   - 线性 / 环形 / 仅文字三种进度样式由 `Controls/CountdownIndicator` 渲染，窗口版与交互融合版共用。
 - 交互融合由 `InquiryWindowFusionOverlay` 实现，窗口属性与 SystemTools 覆盖层保持一致：无边框、透明、置顶、不显示任务栏图标、手动定位、禁止缩放/最大化/最小化。
+  - 显示期间通过 `MainWindowVisibilityGuard` 临时隐藏 ClassIsland 主界面内容（`SettingsService.Settings.IsMainWindowVisible = false`），关闭覆盖层时恢复原状态；宿主未公开 API，使用反射访问设置对象，失败时安全降级为不隐藏。
   - 定位取 `PART_GridWrapper` 各实例屏幕矩形的并集（物理像素，按 `RenderScaling` 换算 DIP）；可见区域取不到时退回布局区域，仍失败则沿用上次成功结果。
   - 不设置 `Owner`，避免 owned window 被宿主置顶 / 最小化连带处理；Windows 下用 `SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE)` 重新声明置顶，并在宿主激活时与 500 ms 定时器兜底，防止被同样置顶的主界面压住。
   - 跟随宿主亮 / 暗主题；宿主主界面关闭、最小化或隐藏时关闭覆盖层，避免行动永久等待。
