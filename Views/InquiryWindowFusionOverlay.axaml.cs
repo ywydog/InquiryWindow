@@ -411,12 +411,12 @@ public partial class InquiryWindowFusionOverlay : Window
     {
         var overlay = new InquiryWindowFusionOverlay
         {
-            Title = settings.WindowTitle
+            Title = "询问窗"
         };
 
         var vm = new InquiryWindowWindow.ViewModel
         {
-            WindowCaption = settings.WindowTitle,
+            WindowCaption = "询问窗",
             DialogTitle = titleResolved,
             DialogBody = bodyResolved,
             PathText = settings.TargetPath,

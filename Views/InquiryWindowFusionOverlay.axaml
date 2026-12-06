@@ -1,7 +1,7 @@
 <Window x:Class="InquiryWindow.Views.InquiryWindowFusionOverlay"
         xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="ClassIsland - 询问"
+        Title="询问窗"
         WindowDecorations="None"
         Background="Transparent"
         TransparencyLevelHint="Transparent"

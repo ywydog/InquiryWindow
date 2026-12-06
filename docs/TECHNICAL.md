@@ -69,7 +69,7 @@ Action 元信息集中在 `Plugin.ActionRegistrations`（id / 名称 / 图标）
 
 - 设置类型：`InquiryWindowActionSettings`。
 - 支持变量：弹窗主标题与正文可用 `{time}` `{date}` `{subject}` `{nextSubject}`，由 `VariableReplacer` 替换。
-- 窗口标题（`WindowTitle`）同时作为弹窗顶部小字与 OS 窗口标题，不支持变量；弹窗主标题（`DialogTitle`）是内容区主标题。
+- 窗口标题（`WindowTitle`）同时作为弹窗顶部小字与 OS 窗口标题，不支持变量；弹窗主标题（`DialogTitle`）是内容区主标题。交互融合模式下窗口标题固定为「询问窗」，顶部小字同样显示「询问窗」。
 - 目标路径可为 `.exe` / 任意文件 / 文件夹；`.exe` 可按开关提取关联图标（仅 Windows，独立窗口与交互融合均显示）。
 - 默认打开独立窗口；开启 `IsInteractiveFusion` 后改为贴合 ClassIsland 主界面的覆盖层。
 - 支持自动执行倒计时与亚克力背景（背景参数来自插件级 `PluginSettings`）。
