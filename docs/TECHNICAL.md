@@ -84,7 +84,7 @@ Action 元信息集中在 `Plugin.ActionRegistrations`（id / 名称 / 图标）
   - 操作验证：通过宿主的 `AuthorizeService` 校验凭据；失败时按 `VerificationFailureBehavior` 保持弹窗或关闭。
 - 窗口级能力：
   - 标题、主提示、副提示（支持 Markdown，可关闭渲染回退纯文本）。
-  - 置顶、是否允许标题栏关闭、自定义尺寸。
+  - 置顶、自定义尺寸。
   - 背景图片（Cover / Contain / Stretch / Tile），加载失败降级为纯色。
   - 自动执行：倒计时结束后触发指定按钮的 Action 链或「无事发生」。
   - 进度条样式：`0` 线性、`1` 环形、`2` 隐藏。
@@ -195,9 +195,9 @@ xmlns:icons="clr-namespace:ClassIsland.Core.Icons;assembly=ClassIsland.Core"
 
 - 弹窗基类为 `ci:MyWindow`（`MyWindow`），通过 `ShowDialogCompat` 统一选择 owner 并显示。
 - 多按钮弹窗关闭规则：
-  - 默认拦截 `Closing`，必须点按钮关闭；
-  - `IsClosable=true` 时允许标题栏 X，关闭按「关闭时执行的按钮」处理；
-  - 最小化会自动还原。
+  - 默认拦截 `Closing`，必须点弹窗按钮关闭；不存在“允许标题栏关闭”设置；
+  - 不允许 Esc / Alt+F4 等快捷键关闭，只有弹窗按钮或自动执行能结束；
+  - 不提供最小化 / 最大化按钮，系统最小化会自动还原。
 - 自定义尺寸在打开前应用；`OnOpened` 再按屏幕工作区（`Screens.WorkingArea / RenderScaling`）收缩，避免超出屏幕。
 - 自动执行/交互倒计时由 `SmoothCountdown` 驱动：16 ms 一帧更新进度，文字只在整秒变化。
   - 倒计时文案统一走 `Services/CountdownTextFormatter`；
@@ -208,7 +208,7 @@ xmlns:icons="clr-namespace:ClassIsland.Core.Icons;assembly=ClassIsland.Core"
   - 定位取 `PART_GridWrapper` 各实例屏幕矩形的并集（物理像素，按 `RenderScaling` 换算 DIP）；可见区域取不到时退回布局区域，仍失败则沿用上次成功结果。
   - 不设置 `Owner`，避免 owned window 被宿主置顶 / 最小化连带处理；Windows 下用 `SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE)` 重新声明置顶，并在宿主激活时与 500 ms 定时器兜底，防止被同样置顶的主界面压住。
   - 跟随宿主亮 / 暗主题；宿主主界面关闭、最小化或隐藏时关闭覆盖层，避免行动永久等待。
-  - 询问窗覆盖层通过统一的 `Finish(result, closeOverlay)` 结束流程：停表、复位倒计时状态、返回结果，用户选择与外部关闭（Alt+F4 等）行为一致。
+  - 询问窗覆盖层通过统一的 `Finish(result, closeOverlay)` 结束流程：停表、复位倒计时状态、返回结果；用户快捷键（Alt+F4）被拦截，只有内容按钮或宿主生命周期可以关闭。
 - Markdown 渲染使用 `MarkdownScrollViewer`，关闭 `IsMarkdownRendered` 时切换为纯文本 `TextBlock`，两者互斥显示。
 
 ## 8. 构建与验证

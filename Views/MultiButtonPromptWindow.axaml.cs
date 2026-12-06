@@ -17,21 +17,17 @@ public partial class MultiButtonPromptWindow : MyWindow
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
 
-        // 拦截关闭：默认必须通过按钮才能关闭（与 v1 InquiryWindowWindow 一致）。
-        // 「详细设置 → 窗口关闭」开启时，标题栏 X 也允许关闭，并按「关闭时执行的按钮」处理。
+        // 窗口守卫：不允许 Esc / Alt+F4 等快捷键关闭，标题栏关闭按钮也会被拦截。
+        // 只有弹窗内部按钮或自动执行通过 RequestClose 走 _allowClose 才能真正关闭。
         Closing += (_, e) =>
         {
-            if (_allowClose)
+            if (_allowClose ||
+                e.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown)
             {
                 return;
             }
 
             e.Cancel = true;
-            if (DataContext is MultiButtonPromptViewModel { IsClosable: true } vm)
-            {
-                // 在 Closing 内同步 Close() 会重入，交给 UI 队列等本次关闭请求结束再处理。
-                Dispatcher.UIThread.Post(() => { _ = vm.CloseByUserAsync(); });
-            }
         };
 
         // 拦截最小化：自动还原（与 v1 InquiryWindowWindow 一致）

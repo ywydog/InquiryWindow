@@ -23,7 +23,7 @@ namespace InquiryWindow.Views;
 /// 多按钮询问行动 · 详细设置（独立窗口）。
 /// 参照 <c>multi-button-prompt-detailed-window.html</c> 设计稿：
 /// <list type="bullet">
-///   <item>左侧：窗口设置（弹窗基础 / 倒计时 / 窗口关闭 / 弹窗行为）</item>
+///   <item>左侧：窗口设置（弹窗基础 / 倒计时 / 弹窗行为 / 窗口大小 / 交互融合）</item>
 ///   <item>中间：按钮列表</item>
 ///   <item>右侧：按钮详情（Action 链）</item>
 /// </list>
@@ -169,7 +169,6 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
         Settings.Prompt = snapshot.Prompt;
         Settings.SubPrompt = snapshot.SubPrompt;
         Settings.Icon = snapshot.Icon;
-        Settings.IsClosable = snapshot.IsClosable;
         Settings.UseCustomWindowSize = snapshot.UseCustomWindowSize;
         Settings.CustomWindowWidth = snapshot.CustomWindowWidth;
         Settings.CustomWindowHeight = snapshot.CustomWindowHeight;

@@ -66,13 +66,6 @@ public partial class MultiButtonPromptSettings : ObservableObject, IJsonOnDeseri
     }
 
     /// <summary>
-    /// 窗口是否可直接关闭（标题栏 X 按钮可用）。默认 true。
-    /// 关闭时按 <see cref="AutoExecuteTargetIndex"/> 指向的目标触发 Action 链或仅关闭弹窗。
-    /// </summary>
-    [ObservableProperty]
-    private bool _isClosable = true;
-
-    /// <summary>
     /// 是否强制使用自定义窗口大小。默认 false（沿用默认 500×280）。
     /// 开启后 <see cref="CustomWindowWidth"/> / <see cref="CustomWindowHeight"/> 生效。
     /// </summary>

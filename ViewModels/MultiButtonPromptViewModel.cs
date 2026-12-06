@@ -175,9 +175,6 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
     /// </summary>
     public event Action? RequestClose;
 
-    /// <summary>窗口是否允许用户直接关闭（对应「详细设置 → 窗口关闭」开关）。预览模式始终允许关闭。</summary>
-    public bool IsClosable => _isPreviewMode || _settings.IsClosable;
-
     /// <summary>是否按「详细设置 → 窗口大小」强制使用自定义宽高。</summary>
     public bool UseCustomWindowSize => _settings.UseCustomWindowSize;
 
@@ -195,60 +192,6 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
     /// 关闭时主提示 / 副提示以纯文本显示。
     /// </summary>
     public bool IsMarkdownRendered => _settings.IsMarkdownRendered;
-
-    /// <summary>标题栏 X 触发的关闭流程是否正在执行，避免连点重复执行 Action 链。</summary>
-    private bool _isUserClosing;
-
-    /// <summary>
-    /// 用户点击标题栏 X 关闭窗口（仅在 <see cref="IsClosable"/> 为真时由窗口调用）。
-    /// 按「关闭时执行的按钮」触发目标 Action 链后关闭；目标为「无事发生」时仅关闭。
-    /// </summary>
-    public async Task CloseByUserAsync()
-    {
-        if ((!_settings.IsClosable && !_isPreviewMode) || _isUserClosing) return;
-        _isUserClosing = true;
-        try
-        {
-            // 用户已主动关闭，自动执行倒计时不应再触发。
-            CancelAutoExecuteCountdown();
-
-            // 预览模式只关闭窗口，不执行任何按钮的 Action 链。
-            if (_isPreviewMode)
-            {
-                RequestClose?.Invoke();
-                return;
-            }
-
-            var idx = _settings.AutoExecuteTargetIndex;
-            if (idx >= 0 && idx < Buttons.Count)
-            {
-                var target = Buttons[idx];
-                if (target.CountdownRemaining > 0)
-                {
-                    // 交互倒计时仍锁定该按钮：关闭可以放行，但不应借 X 绕过锁定执行 Action。
-                    _logger.LogInformation(
-                        "用户关闭窗口：目标按钮 \"{Name}\" 仍在交互倒计时锁定中（剩余 {Seconds} 秒），仅关闭弹窗。",
-                        target.Name, target.CountdownRemaining);
-                    RequestClose?.Invoke();
-                }
-                else
-                {
-                    _logger.LogInformation(
-                        "用户关闭窗口：按「关闭时执行的按钮」触发 \"{Name}\" 的 Action 链。", target.Name);
-                    await ExecuteButtonAsync(target);
-                }
-            }
-            else
-            {
-                _logger.LogInformation("用户关闭窗口：关闭目标为「无事发生」，仅关闭弹窗。");
-                RequestClose?.Invoke();
-            }
-        }
-        finally
-        {
-            _isUserClosing = false;
-        }
-    }
 
     [ObservableProperty]
     private bool _isAutoExecuteActive;

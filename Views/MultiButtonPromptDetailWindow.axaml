@@ -264,9 +264,9 @@
                                             </StackPanel>
                                         </Grid>
                                     </StackPanel>
-                                    <!-- 自动执行与「窗口关闭」共用同一目标按钮，只保留这一个选择器 -->
+                                    <!-- 自动执行目标 -->
                                     <StackPanel Spacing="4">
-                                        <TextBlock Text="自动执行 / 关闭时执行的按钮" FontSize="11"
+                                        <TextBlock Text="自动执行目标" FontSize="11"
                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                         <ComboBox HorizontalAlignment="Stretch"
                                                   ItemsSource="{Binding Settings.AutoExecuteTargets}"
@@ -277,25 +277,11 @@
                                                 </DataTemplate>
                                             </ComboBox.ItemTemplate>
                                         </ComboBox>
-                                        <TextBlock Text="到时自动执行，或点标题栏 X 关闭时，都按此按钮处理；选择「无事发生」则仅关闭弹窗。"
+                                        <TextBlock Text="倒计时结束后按此按钮处理；选择「无事发生」则仅关闭弹窗。"
                                                    FontSize="11"
                                                    Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                                    TextWrapping="Wrap" />
                                     </StackPanel>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- 窗口关闭 -->
-                            <Border Classes="pane-card">
-                                <StackPanel Spacing="8">
-                                    <TextBlock Text="窗口关闭" Classes="pane-card-title" />
-                                    <CheckBox x:Name="ClosableCheck"
-                                              Content="窗口可直接关闭（标题栏 X 按钮可用）"
-                                              IsChecked="{Binding Settings.IsClosable, Mode=TwoWay}" />
-                                    <TextBlock Margin="24,0,0,0" FontSize="11"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                               TextWrapping="Wrap"
-                                               Text="关闭时按上方「自动执行 / 关闭时执行的按钮」处理；选择「无事发生」则仅关闭弹窗。" />
                                 </StackPanel>
                             </Border>
 

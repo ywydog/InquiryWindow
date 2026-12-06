@@ -7,6 +7,9 @@
              MinHeight="200"
              WindowStartupLocation="CenterScreen"
              CanResize="False"
+             CanMinimize="False"
+             CanMaximize="False"
+             ShowInTaskbar="False"
              Topmost="True"
              ShowAsDialog="True">
 

@@ -45,6 +45,12 @@ public partial class InquiryWindowFusionOverlay : Window
     private bool _isClosed;
 
     /// <summary>
+    /// 仅允许覆盖层内部主动关闭（弹窗按钮 / 自动执行 / 宿主生命周期）。
+    /// 用户无法通过 Alt+F4 等快捷键关闭。
+    /// </summary>
+    private bool _allowClose;
+
+    /// <summary>
     /// 主界面本身可能因「窗口置顶」设置不断重新声明置顶（ClassIsland 有前台/重排/定时巡检）。
     /// 覆盖层以较低频率重新声明自己的置顶层级，避免被主界面压住；只在窗口可见期间运行。
     /// </summary>
@@ -62,6 +68,31 @@ public partial class InquiryWindowFusionOverlay : Window
             Interval = TimeSpan.FromMilliseconds(500)
         };
         _topmostReassertTimer.Tick += (_, _) => EnsureTopmost();
+
+        // 窗口守卫：不允许快捷键（Alt+F4 等）关闭，只允许内部按钮 / 自动执行关闭。
+        Closing += (_, e) =>
+        {
+            if (_allowClose ||
+                e.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown)
+            {
+                return;
+            }
+
+            e.Cancel = true;
+        };
+
+        // 禁止最小化：窗口被系统最小化时立即还原。
+        this.GetObservable(WindowStateProperty).Subscribe(state =>
+        {
+            if (state == WindowState.Minimized)
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    WindowState = WindowState.Normal;
+                    Activate();
+                }, DispatcherPriority.MaxValue);
+            }
+        });
     }
 
     protected override void OnOpened(EventArgs e)
@@ -217,6 +248,20 @@ public partial class InquiryWindowFusionOverlay : Window
 
     private void CloseFromHost()
     {
+        CloseFromOwner();
+    }
+
+    /// <summary>
+    /// 内部主动关闭覆盖层。会设置放行标记，绕过用户快捷键关闭守卫。
+    /// </summary>
+    public void CloseFromOwner()
+    {
+        if (_isClosed)
+        {
+            return;
+        }
+
+        _allowClose = true;
         try
         {
             Close();
@@ -396,14 +441,7 @@ public partial class InquiryWindowFusionOverlay : Window
             // 覆盖窗口可能尚未显示就失败，Close() 需要容忍这种情况。
             void CloseOverlay()
             {
-                try
-                {
-                    overlay.Close();
-                }
-                catch (InvalidOperationException)
-                {
-                    // 窗口未显示 / 已关闭。
-                }
+                overlay.CloseFromOwner();
             }
 
             // 统一结束流程：无论用户选择、倒计时归零还是窗口被外部关闭，
@@ -428,8 +466,14 @@ public partial class InquiryWindowFusionOverlay : Window
                 }
             }
 
-            // 任何途径关闭（含 Alt+F4 等）都兜底为「取消」；窗口已在关闭中，不再重复 Close。
-            overlay.Closing += (_, _) => Finish(InquiryWindowResult.Cancel, closeOverlay: false);
+            // 只有真正允许关闭时才结束；用户快捷键关闭会被窗口守卫取消，不能抢先完成行动。
+            overlay.Closing += (_, e) =>
+            {
+                if (!e.Cancel)
+                {
+                    Finish(InquiryWindowResult.Cancel, closeOverlay: false);
+                }
+            };
 
             Action<InquiryWindowResult> onResultChosen = result => Finish(result, closeOverlay: true);
             content.ResultChosen += onResultChosen;
@@ -495,7 +539,7 @@ public partial class InquiryWindowFusionOverlay : Window
         overlay.AttachToHost(GetHostWindow(), logger);
 
         // ViewModel 通过 RequestClose 请求关闭（用户点了某个按钮）。
-        void OnRequestClose() => overlay.Close();
+        void OnRequestClose() => overlay.CloseFromOwner();
 
         try
         {
@@ -520,14 +564,7 @@ public partial class InquiryWindowFusionOverlay : Window
                 logger.LogError(ex, "交互融合模式下显示「多按钮询问」弹窗失败。");
                 // 显示失败时窗口不会触发 Closed，必须主动结束等待，否则行动会永久挂起。
                 tcs.TrySetResult();
-                try
-                {
-                    overlay.Close();
-                }
-                catch (InvalidOperationException)
-                {
-                    // 窗口未显示 / 已关闭。
-                }
+                overlay.CloseFromOwner();
             }
 
             await tcs.Task;

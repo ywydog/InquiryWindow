@@ -26,13 +26,16 @@ public partial class InquiryWindowWindow : MyWindow
         DataContext = _vm;
         DialogContent.ResultChosen += OnResultChosen;
 
-        // 拦截关闭：必须通过按钮才能关闭
+        // 窗口守卫：必须通过弹窗按钮才能关闭；不允许 Esc / Alt+F4 等快捷键关闭。
         Closing += (_, e) =>
         {
-            if (!_allowClose)
+            if (_allowClose ||
+                e.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown)
             {
-                e.Cancel = true;
+                return;
             }
+
+            e.Cancel = true;
         };
 
         // 拦截最小化：自动还原

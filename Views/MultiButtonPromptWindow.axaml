@@ -9,6 +9,9 @@
              MinHeight="220" MinWidth="360"
              WindowStartupLocation="CenterScreen"
              CanResize="True"
+             CanMinimize="False"
+             CanMaximize="False"
+             ShowInTaskbar="False"
              Topmost="{Binding IsTopmost}"
              ShowAsDialog="True">
 
