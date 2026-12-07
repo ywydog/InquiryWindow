@@ -62,12 +62,22 @@ public class PluginSettingsStore
             }
 
             var folder = PluginConfigFolder;
-            Directory.CreateDirectory(folder);
-            _path = Path.Combine(folder, "plugin-settings.json");
+            try
+            {
+                Directory.CreateDirectory(folder);
+                _path = Path.Combine(folder, "plugin-settings.json");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "创建插件设置目录失败，使用默认值：{Folder}", folder);
+                Data = new PluginSettings();
+                _loaded = true;
+                return;
+            }
 
             try
             {
-                Data = ConfigureFileHelper.LoadConfig<PluginSettings>(_path);
+                Data = ConfigureFileHelper.LoadConfig<PluginSettings>(_path) ?? new PluginSettings();
             }
             catch (Exception ex)
             {
@@ -76,6 +86,10 @@ public class PluginSettingsStore
             }
 
             // 边界保护：旧版文件可能缺少新增字段。
+            if (double.IsNaN(Data.AcrylicTintOpacity))
+            {
+                Data.AcrylicTintOpacity = 0.5;
+            }
             if (Data.AcrylicTintOpacity < 0) Data.AcrylicTintOpacity = 0;
             if (Data.AcrylicTintOpacity > 1) Data.AcrylicTintOpacity = 1;
 

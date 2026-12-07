@@ -53,6 +53,15 @@ public partial class MultiButtonPromptSettings : ObservableObject, IJsonOnDeseri
     /// </summary>
     public void OnDeserialized()
     {
+        // 手改 JSON 可能留下 null 项，先剔除，避免后续遍历 / 下拉框构建空引用。
+        for (var i = Buttons.Count - 1; i >= 0; i--)
+        {
+            if (Buttons[i] is null)
+            {
+                Buttons.RemoveAt(i);
+            }
+        }
+
         if (IconMigration.TryMigrate(Icon, out var migratedIcon))
         {
             Icon = migratedIcon;
@@ -97,6 +106,9 @@ public partial class MultiButtonPromptSettings : ObservableObject, IJsonOnDeseri
 
     private ObservableCollection<MultiButtonPromptButton> _buttons = new();
 
+    /// <summary>已订阅 Name 变化、用于同步自动执行下拉显示名的按钮。</summary>
+    private readonly HashSet<MultiButtonPromptButton> _trackedTargetButtons = new();
+
     /// <summary>
     /// 按钮集合（按显示顺序）。
     /// setter 仍保留以兼容 ConfigureFileHelper 的 JSON 反序列化（整体赋值）。
@@ -117,6 +129,13 @@ public partial class MultiButtonPromptSettings : ObservableObject, IJsonOnDeseri
                 _buttons.CollectionChanged -= OnButtonsCollectionChanged;
             }
             _buttons = value ?? new ObservableCollection<MultiButtonPromptButton>();
+            for (var i = _buttons.Count - 1; i >= 0; i--)
+            {
+                if (_buttons[i] is null)
+                {
+                    _buttons.RemoveAt(i);
+                }
+            }
             _buttons.CollectionChanged += OnButtonsCollectionChanged;
 
             // 整体替换后重建"自动执行"目标下拉，并把索引夹到合法范围。
@@ -236,12 +255,24 @@ public partial class MultiButtonPromptSettings : ObservableObject, IJsonOnDeseri
 
     private void RebuildAutoExecuteTargets()
     {
+        foreach (var button in _trackedTargetButtons)
+        {
+            button.PropertyChanged -= OnTargetButtonPropertyChanged;
+        }
+        _trackedTargetButtons.Clear();
+
         AutoExecuteTargets.Clear();
         for (int i = 0; i < Buttons.Count; i++)
         {
+            var button = Buttons[i];
+            if (_trackedTargetButtons.Add(button))
+            {
+                button.PropertyChanged += OnTargetButtonPropertyChanged;
+            }
+
             AutoExecuteTargets.Add(new AutoExecuteTarget
             {
-                Name = Buttons[i].Name,
+                Name = button.Name,
                 IsNoAction = false,
                 ButtonIndex = i,
             });
@@ -252,5 +283,23 @@ public partial class MultiButtonPromptSettings : ObservableObject, IJsonOnDeseri
             IsNoAction = true,
             ButtonIndex = -1,
         });
+    }
+
+    /// <summary>
+    /// 按钮重命名时同步下拉框里的显示名，避免「自动执行目标」仍显示旧名称。
+    /// </summary>
+    private void OnTargetButtonPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(MultiButtonPromptButton.Name) ||
+            sender is not MultiButtonPromptButton button)
+        {
+            return;
+        }
+
+        var index = Buttons.IndexOf(button);
+        if (index >= 0 && index < AutoExecuteTargets.Count)
+        {
+            AutoExecuteTargets[index].Name = button.Name;
+        }
     }
 }

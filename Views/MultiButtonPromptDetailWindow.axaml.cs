@@ -49,6 +49,9 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
     /// <summary>用户是否点了「保存」。未保存时窗口关闭会触发快照回滚。</summary>
     private bool _committed;
 
+    /// <summary>窗口已关闭，忽略延迟回调。</summary>
+    private bool _closed;
+
     private MultiButtonPromptButton? _activeButton;
 
     /// <summary>
@@ -95,6 +98,9 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
     // ===== 窗口背景：缩略图预览 =====
     private Bitmap? _backgroundPreview;
 
+    /// <summary>被替换下来的旧预览图，统一在窗口关闭时释放。</summary>
+    private readonly List<Bitmap> _retiredBackgroundPreviews = new();
+
     /// <summary>
     /// 窗口背景的缩略图（用于"窗口背景"卡片内的预览）。路径为空或加载失败时为 null。
     /// 监听 <see cref="Settings"/> 的 <c>BackgroundImagePath</c> 变化自动刷新。
@@ -105,6 +111,10 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
         private set
         {
             if (ReferenceEquals(_backgroundPreview, value)) return;
+            if (_backgroundPreview is not null)
+            {
+                _retiredBackgroundPreviews.Add(_backgroundPreview);
+            }
             _backgroundPreview = value;
             OnPropertyChanged(nameof(BackgroundPreview));
             OnPropertyChanged(nameof(HasBackgroundPreview));
@@ -136,6 +146,7 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
             ex => _logger?.LogError(ex, "[多按钮详细设置] 按钮列表拖拽排序失败。"));
         // 监听 BackgroundImagePath 变化，刷新缩略图
         Settings.PropertyChanged += OnSettingsPropertyChanged;
+        Settings.Buttons.CollectionChanged += OnButtonsCollectionChanged;
         DataContext = this;
     }
 
@@ -196,6 +207,8 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (_closed) return;
+
         switch (e.PropertyName)
         {
             case nameof(MultiButtonPromptSettings.BackgroundImagePath):
@@ -216,7 +229,7 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
 
     /// <summary>
     /// 从绝对路径加载图片用于预览。返回 null 表示无图 / 加载失败。
-    /// 限制最大宽度为 1920 避免卡顿。
+    /// 预览图最大宽度 480 DIP，避免加载超大原图拖慢设置页。
     /// </summary>
     private static Bitmap? LoadBitmapFromPath(string? path)
     {
@@ -224,7 +237,8 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
         if (!System.IO.File.Exists(path)) return null;
         try
         {
-            return new Bitmap(path);
+            using var stream = System.IO.File.OpenRead(path);
+            return Bitmap.DecodeToWidth(stream, 480);
         }
         catch
         {
@@ -239,6 +253,7 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
         // 窗口加载时刷新一次列表 + 背景预览
         Dispatcher.UIThread.Post(() =>
         {
+            if (_closed) return;
             RefreshList();
             ReloadBackgroundPreview();
         }, DispatcherPriority.Background);
@@ -255,15 +270,70 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
         }
         // 列表源用 Settings.Buttons（同一个 ObservableCollection）
         ButtonList.ItemsSource = Settings.Buttons;
-        if (ButtonCountLabel is not null)
-        {
-            ButtonCountLabel.Text = $"({Settings.Buttons.Count})";
-        }
+        UpdateButtonCount();
         if (Settings.Buttons.Count > 0)
         {
             ButtonList.SelectedIndex = 0;
         }
         _logger?.LogInformation("[多按钮详细设置] 按钮列表刷新完成，共 {Count} 个按钮。", Settings.Buttons.Count);
+    }
+
+    private void UpdateButtonCount()
+    {
+        if (ButtonCountLabel is not null)
+        {
+            ButtonCountLabel.Text = $"({Settings.Buttons.Count})";
+        }
+    }
+
+    private void OnButtonsCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (_closed) return;
+
+        UpdateButtonCount();
+
+        if (ActiveButton is not null && !Settings.Buttons.Contains(ActiveButton))
+        {
+            ShowEmptyDetail();
+        }
+
+        // 搜索框有内容时列表源是过滤后的快照，集合增删后必须重新生成。
+        ApplySearchFilter();
+    }
+
+    private void ShowEmptyDetail()
+    {
+        ActiveButton = null;
+        if (ButtonList is not null)
+        {
+            ButtonList.SelectedItem = null;
+        }
+        if (PlaceholderView is not null) PlaceholderView.IsVisible = true;
+        if (DetailView is not null) DetailView.IsVisible = false;
+    }
+
+    private void ApplySearchFilter()
+    {
+        if (ButtonList is null || Settings is null) return;
+
+        var q = (SearchBox?.Text ?? string.Empty).Trim();
+        IReadOnlyList<MultiButtonPromptButton> items = string.IsNullOrEmpty(q)
+            ? Settings.Buttons
+            : Settings.Buttons
+                .Where(b => b.Name.Contains(q, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+        ButtonList.ItemsSource = items;
+
+        if (ActiveButton is not null && items.Contains(ActiveButton))
+        {
+            ButtonList.SelectedItem = ActiveButton;
+        }
+        else if (ActiveButton is not null)
+        {
+            // 当前详情不在这批筛选结果里：清空选中，避免右侧仍显示被过滤掉的按钮。
+            ShowEmptyDetail();
+        }
     }
 
     private void OnButtonListSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -305,6 +375,12 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
             _logger?.LogWarning("[多按钮详细设置] 添加按钮时 ButtonList 为 null，无法选中新按钮。");
             return;
         }
+
+        // 新建按钮通常不匹配当前搜索词；清空搜索，保证新按钮可见并被选中。
+        if (!string.IsNullOrEmpty(SearchBox?.Text))
+        {
+            SearchBox.Text = string.Empty;
+        }
         ButtonList.SelectedItem = btn;
     }
 
@@ -314,28 +390,13 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
         if (Settings.Buttons.Count <= 1) return;
         var removedName = ActiveButton.Name;
         Settings.Buttons.Remove(ActiveButton);
-        if (ButtonCountLabel is not null)
-        {
-            ButtonCountLabel.Text = $"({Settings.Buttons.Count})";
-        }
+        ShowEmptyDetail();
         _logger?.LogInformation("[多按钮详细设置] 删除按钮 \"{Name}\"，剩余 {Count} 个按钮。", removedName, Settings.Buttons.Count);
     }
 
     private void OnSearchTextChanged(object? sender, TextChangedEventArgs e)
     {
-        // 简易搜索：清空 ItemsSource，按文本过滤后重新填充。
-        // 用 ItemsSource 整体替换的方式，会打断对选中状态的追踪，
-        // 但简单抽屉场景够用，且与设计稿的"中间按钮列表"一致。
-        if (ButtonList is null || Settings is null) return;
-        var q = (SearchBox?.Text ?? string.Empty).Trim();
-        if (string.IsNullOrEmpty(q))
-        {
-            ButtonList.ItemsSource = Settings.Buttons;
-            return;
-        }
-        ButtonList.ItemsSource = Settings.Buttons
-            .Where(b => b.Name.Contains(q, StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        ApplySearchFilter();
     }
 
     // ===== 窗口背景：浏览 / 清除 =====
@@ -475,7 +536,7 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
         }
     }
 
-    private void OnPreviewClick(object? sender, RoutedEventArgs e)
+    private async void OnPreviewClick(object? sender, RoutedEventArgs e)
     {
         try
         {
@@ -491,7 +552,15 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
                 WindowTitle = "预览 - 多按钮询问",
                 DataContext = vm
             };
-            _ = win.ShowDialogCompat();
+            try
+            {
+                await win.ShowDialogCompat(this);
+            }
+            finally
+            {
+                // 正常关闭时 OnClosed 已清理；这里兜底显示失败的情况。
+                vm.Cleanup();
+            }
         }
         catch (Exception ex)
         {
@@ -515,6 +584,7 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
 
     protected override void OnClosed(EventArgs e)
     {
+        _closed = true;
         // 未点「保存」就关闭（取消 / 标题栏 X）时，放弃本次窗口内的全部修改。
         if (!_committed)
         {
@@ -532,7 +602,15 @@ public partial class MultiButtonPromptDetailWindow : MyWindow, INotifyPropertyCh
         if (Settings is not null)
         {
             Settings.PropertyChanged -= OnSettingsPropertyChanged;
+            Settings.Buttons.CollectionChanged -= OnButtonsCollectionChanged;
         }
+        _backgroundPreview?.Dispose();
+        _backgroundPreview = null;
+        foreach (var retired in _retiredBackgroundPreviews)
+        {
+            retired.Dispose();
+        }
+        _retiredBackgroundPreviews.Clear();
         base.OnClosed(e);
     }
 

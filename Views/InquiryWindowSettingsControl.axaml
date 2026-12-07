@@ -11,7 +11,7 @@
     <StackPanel Spacing="8">
 
         <StackPanel Spacing="4">
-            <TextBlock Text="窗口标题（弹窗顶部小字）" FontSize="12"
+            <TextBlock Text="窗口标题（顶部小字 / 系统窗口标题）" FontSize="12"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
             <TextBox Text="{Binding Settings.WindowTitle, Mode=TwoWay}" />
         </StackPanel>
@@ -87,7 +87,7 @@
                                           VerticalAlignment="Center"
                                           SpinButtonPlacementMode="Inline"
                                           Minimum="1" Maximum="3600"
-                                          Value="{Binding Settings.AutoExecuteSeconds, Converter={x:Static ci:NotNaNConverter.Instance}}" />
+                                          Value="{Binding Settings.AutoExecuteSeconds, Mode=TwoWay, Converter={x:Static ci:NotNaNConverter.Instance}}" />
                 </ci:Field>
                 <TextBlock Text="内自动执行「执行」" VerticalAlignment="Center" />
             </StackPanel>

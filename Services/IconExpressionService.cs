@@ -72,6 +72,13 @@ public static class IconExpressionService
             return false;
         }
 
+        // 非法码点（超出 Unicode 范围或落在代理项区间）不能交给 ConvertFromUtf32，
+        // 否则会抛 ArgumentOutOfRangeException，直接打断弹窗/设置页渲染。
+        if (codePoint is < 0 or > 0x10FFFF || codePoint is >= 0xD800 and <= 0xDFFF)
+        {
+            return false;
+        }
+
         glyph = char.ConvertFromUtf32(codePoint);
         return true;
     }

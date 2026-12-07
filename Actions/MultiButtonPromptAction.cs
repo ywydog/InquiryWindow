@@ -33,21 +33,13 @@ public class MultiButtonPromptAction(
             return;
         }
 
-        if (Settings.Buttons.Count == 0 && !Settings.IsAutoExecuteEnabled)
+        if (Settings.Buttons.Count == 0)
         {
-            // 没有任何按钮 + 没启用自动执行：弹窗没有可点的按钮，倒计时也不会启动。
-            // 这种情况多半是 Action 配置错了，行为上选择"什么都不做"并写日志告警。
+            // 没有按钮时弹窗没有任何可点击内容；即使启用了自动执行，
+            // 也只会得到「无事发生」，没有显示一个无法手动关闭的窗口的意义。
             logger.LogWarning(
-                "多按钮询问触发但 Buttons 为空且未启用自动执行，工作流表现为无操作。请检查 Action 配置或至少启用自动执行。");
+                "多按钮询问触发但 Buttons 为空，工作流表现为无操作。请检查 Action 配置。");
             return;
-        }
-
-        if (Settings.Buttons.Count == 0 && Settings.IsAutoExecuteEnabled)
-        {
-            // 按钮被清空但开启了自动执行：仍然弹窗，让自动执行按"无事发生"自行关闭。
-            // 主要是给运维一个"动作发生过"的视觉反馈，方便看到 Action 实际被触发了。
-            logger.LogWarning(
-                "多按钮询问触发：Buttons 已清空但启用了自动执行。弹窗将出现并按「无事发生」处理（到时间后自动关闭，不执行任何 Action）。");
         }
 
         var vm = new MultiButtonPromptViewModel(Settings, actionService, viewModelLogger);
@@ -57,7 +49,15 @@ public class MultiButtonPromptAction(
         if (Settings.IsInteractiveFusion)
         {
             // 「交互融合」模式：把多按钮询问内容融合到 ClassIsland 主界面覆盖层显示（而非独立窗口）
-            await InquiryWindowFusionOverlay.ShowMultiButtonPromptAsync(vm, logger);
+            try
+            {
+                await InquiryWindowFusionOverlay.ShowMultiButtonPromptAsync(vm, logger);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "交互融合模式显示多按钮询问失败，按无操作处理。");
+                vm.Cleanup();
+            }
             return;
         }
 
@@ -68,13 +68,18 @@ public class MultiButtonPromptAction(
         };
 
         // 启用自动执行时启动倒计时，倒计时归零按指定目标触发（按钮 Action 链或"无事发生"）。
-        if (window.DataContext is MultiButtonPromptViewModel viewModel)
-        {
-            viewModel.StartAutoExecuteCountdown();
-            // 弹窗打开即启动交互倒计时：为启用了「交互倒计时」的按钮锁定 N 秒。
-            viewModel.StartInteractionCountdowns();
-        }
+        vm.StartAutoExecuteCountdown();
+        // 弹窗打开即启动交互倒计时：为启用了「交互倒计时」的按钮锁定 N 秒。
+        vm.StartInteractionCountdowns();
 
-        await window.ShowDialogCompat();
+        try
+        {
+            await window.ShowDialogCompat();
+        }
+        finally
+        {
+            // 正常关闭时 OnClosed 已清理；这里兜底显示失败 / 宿主提前退出的情况。
+            vm.Cleanup();
+        }
     }
 }

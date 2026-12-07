@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace InquiryWindow.Models;
@@ -27,14 +28,20 @@ public enum MultiResultOrderMode
 /// 多个 <see cref="MultiResultGroup"/> 候选 + 选择顺序（顺序 / 随机 / 随机不重复）。
 /// 触发时按顺序模式选一个组，后台执行其 Action 链。不弹窗，不与用户交互。
 /// </summary>
-public partial class MultiResultSettings : ObservableObject
+public partial class MultiResultSettings : ObservableObject, IJsonOnDeserialized
 {
+    private ObservableCollection<MultiResultGroup> _groups = new();
+
     /// <summary>
     /// 候选组集合（按 Groups 中的顺序执行「顺序」模式）。
     /// set 仍保留以兼容 ConfigureFileHelper 的 JSON 反序列化（整体赋值）。
     /// 反序列化之外请通过 Add/Remove 变更集合，**不要**整体替换。
     /// </summary>
-    public ObservableCollection<MultiResultGroup> Groups { get; set; } = new();
+    public ObservableCollection<MultiResultGroup> Groups
+    {
+        get => _groups;
+        set => _groups = value ?? new ObservableCollection<MultiResultGroup>();
+    }
 
     /// <summary>
     /// 选择顺序：顺序（按 Groups 顺序循环）/ 随机 / 随机不重复。
@@ -74,5 +81,17 @@ public partial class MultiResultSettings : ObservableObject
         // 默认放两个候选组，方便用户直观理解"多种结果"
         Groups.Add(new MultiResultGroup { Name = "结果 1" });
         Groups.Add(new MultiResultGroup { Name = "结果 2" });
+    }
+
+    /// <summary>剔除手改 JSON 可能留下的 null 候选组。</summary>
+    public void OnDeserialized()
+    {
+        for (var i = Groups.Count - 1; i >= 0; i--)
+        {
+            if (Groups[i] is null)
+            {
+                Groups.RemoveAt(i);
+            }
+        }
     }
 }

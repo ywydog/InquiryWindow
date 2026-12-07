@@ -6,6 +6,7 @@ using ClassIsland.Core.Attributes;
 using ClassIsland.Core.Icons;
 using InquiryWindow.Services;
 using InquiryWindow.ViewModels;
+using Microsoft.Extensions.Logging;
 
 namespace InquiryWindow.SettingsPage;
 
@@ -39,7 +40,16 @@ public partial class ButtonPresetSettingsPage : SettingsPageBase
 
         // 注：不先调用 CanExecute —— Android AOT 下 IRelayCommand<T>.CanExecute 无法解析，
         // 命令内部自带 null 保护，直接执行即可。
-        await ViewModel.RemovePresetCommand.ExecuteAsync(topLevel);
+        try
+        {
+            await ViewModel.RemovePresetCommand.ExecuteAsync(topLevel);
+        }
+        catch (Exception ex)
+        {
+            ClassIsland.Shared.IAppHost.TryGetService<Microsoft.Extensions.Logging.ILoggerFactory>()
+                ?.CreateLogger("InquiryWindow.ButtonPresetSettingsPage")
+                .LogError(ex, "删除按钮预设失败。");
+        }
     }
 
     /// <summary>

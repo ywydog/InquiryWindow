@@ -8,10 +8,12 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ClassIsland.Core.Abstractions.Controls;
 using ClassIsland.Core.Controls;
+using ClassIsland.Shared;
 using ClassIsland.Shared.Helpers;
 using FluentAvalonia.UI.Controls;
 using InquiryWindow.Models;
 using InquiryWindow.Services;
+using Microsoft.Extensions.Logging;
 
 namespace InquiryWindow.Views;
 
@@ -168,17 +170,24 @@ public partial class MultiResultSettingsControl : ActionSettingsControlBase<Mult
     private void OnGroupDragHandlePressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is not Border handle) return;
-        if (!e.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
+        if (!IsPrimaryPointer(e, handle)) return;
 
         _groupDragSourceHandle = handle;
         _groupDragStartPoint = e.GetPosition(handle);
         _groupDragPressedArgs = e;
+        // 捕获指针，保证拖动期间 PointerMoved / PointerReleased 都能回到把手。
+        e.Pointer.Capture(handle);
         // 触摸/笔才需要 e.Handled = true，鼠标不需要
         e.Handled = e.Pointer.Type is PointerType.Touch or PointerType.Pen;
     }
 
     private void OnGroupDragHandleReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (e.Pointer.Captured == sender)
+        {
+            e.Pointer.Capture(null);
+        }
+
         _groupDragSourceHandle = null;
         _groupDragStartPoint = null;
         _groupDragPressedArgs = null;
@@ -186,9 +195,30 @@ public partial class MultiResultSettingsControl : ActionSettingsControlBase<Mult
 
     private async void OnGroupDragHandleMoved(object? sender, PointerEventArgs e)
     {
+        try
+        {
+            await MoveGroupDragAsync(sender, e);
+        }
+        catch (Exception ex)
+        {
+            if (sender is InputElement)
+            {
+                e.Pointer.Capture(null);
+            }
+            _groupDragSourceHandle = null;
+            _groupDragStartPoint = null;
+            _groupDragPressedArgs = null;
+            IAppHost.TryGetService<ILoggerFactory>()
+                ?.CreateLogger("InquiryWindow.MultiResultSettingsControl")
+                .LogError(ex, "结果组拖拽排序失败。");
+        }
+    }
+
+    private async Task MoveGroupDragAsync(object? sender, PointerEventArgs e)
+    {
         if (sender is not Border handle) return;
         if (_groupDragSourceHandle != handle || _groupDragStartPoint is null) return;
-        if (!e.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
+        if (!IsPrimaryPointer(e, handle)) return;
 
         var now = e.GetPosition(handle);
         if (Math.Abs(now.X - _groupDragStartPoint.Value.X) + Math.Abs(now.Y - _groupDragStartPoint.Value.Y) < GroupDragThreshold)
@@ -261,6 +291,11 @@ public partial class MultiResultSettingsControl : ActionSettingsControlBase<Mult
         return true;
     }
 
+    /// <summary>鼠标左键、触摸或手写笔都视为有效拖动起点。</summary>
+    private static bool IsPrimaryPointer(PointerEventArgs e, Control reference) =>
+        e.Pointer.Type is PointerType.Touch or PointerType.Pen
+        || e.GetCurrentPoint(reference).Properties.IsLeftButtonPressed;
+
     /// <summary>
     /// 把 <paramref name="source"/> 移动到 <paramref name="insertIndex"/>。
     /// 索引经过规范化：拖到比原位置更后的位置时，因为 Move 会先把原位置抹掉，
@@ -280,26 +315,35 @@ public partial class MultiResultSettingsControl : ActionSettingsControlBase<Mult
 
     private async void OnInsertPresetClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Control { Tag: MultiResultGroup target } control) return;
-
-        var store = PresetsStore.Instance;
-        store.Load();
-
-        if (store.Presets.Count == 0)
+        try
         {
-            await ShowEmptyDialogAsync();
-            return;
+            if (sender is not Control { Tag: MultiResultGroup target } control) return;
+
+            var store = PresetsStore.Instance;
+            store.Load();
+
+            if (store.Presets.Count == 0)
+            {
+                await ShowEmptyDialogAsync();
+                return;
+            }
+
+            var selected = await ShowPresetPickerDialogAsync(store.Presets);
+            if (selected is null) return;
+
+            // 深拷贝整条 Action 链（避免和预设共享引用）
+            var clone = ConfigureFileHelper.CopyObject(selected.Actions);
+            if (clone is null) return;
+            foreach (var item in clone.ActionItems)
+            {
+                target.Actions.ActionItems.Add(item);
+            }
         }
-
-        var selected = await ShowPresetPickerDialogAsync(store.Presets);
-        if (selected is null) return;
-
-        // 深拷贝整条 Action 链（避免和预设共享引用）
-        var clone = ConfigureFileHelper.CopyObject(selected.Actions);
-        if (clone is null) return;
-        foreach (var item in clone.ActionItems)
+        catch (Exception ex)
         {
-            target.Actions.ActionItems.Add(item);
+            IAppHost.TryGetService<ILoggerFactory>()
+                ?.CreateLogger("InquiryWindow.MultiResultSettingsControl")
+                .LogError(ex, "从预设插入 Action 链失败。");
         }
     }
 

@@ -71,13 +71,32 @@ public class PresetsStore
             }
 
             var folder = PluginConfigFolder;
-            Directory.CreateDirectory(folder);
-            _path = Path.Combine(folder, "presets.json");
+            try
+            {
+                Directory.CreateDirectory(folder);
+                _path = Path.Combine(folder, "presets.json");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "创建预设库目录失败，使用空库：{Folder}", folder);
+                Data = new PresetsData();
+                _loaded = true;
+                return;
+            }
 
             try
             {
-                Data = ConfigureFileHelper.LoadConfig<PresetsData>(_path);
+                Data = ConfigureFileHelper.LoadConfig<PresetsData>(_path) ?? new PresetsData();
                 Data.Presets ??= new ObservableCollection<ButtonPreset>();
+
+                // 手改 JSON 可能留下 null 项，先剔除，避免后续迁移 / 绑定空引用。
+                for (var i = Data.Presets.Count - 1; i >= 0; i--)
+                {
+                    if (Data.Presets[i] is null)
+                    {
+                        Data.Presets.RemoveAt(i);
+                    }
+                }
             }
             catch (Exception ex)
             {

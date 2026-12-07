@@ -24,6 +24,11 @@ public class MultiResultAction(
     ILogger<MultiResultAction> logger)
     : ActionBase<MultiResultSettings>
 {
+    /// <summary>
+    /// 多个触发器可能并发调用同一个行动；选择队列 / 顺序游标是共享可变状态，必须串行更新。
+    /// </summary>
+    private static readonly object SelectionLock = new();
+
     protected override async Task OnInvoke()
     {
         await base.OnInvoke();
@@ -36,36 +41,47 @@ public class MultiResultAction(
             return;
         }
 
-        var pickedIndex = PickIndex(groups.Count);
-        if (pickedIndex < 0 || pickedIndex >= groups.Count)
+        int pickedIndex;
+        lock (SelectionLock)
         {
-            logger.LogWarning("多结果行动：PickIndex 返回越界 index={Index}，Count={Count}", pickedIndex, groups.Count);
-            return;
+            pickedIndex = PickIndex(groups.Count);
+            if (pickedIndex < 0 || pickedIndex >= groups.Count)
+            {
+                logger.LogWarning("多结果行动：PickIndex 返回越界 index={Index}，Count={Count}", pickedIndex, groups.Count);
+                return;
+            }
+
+            // 顺序模式先占住本次位置，避免并发触发同时取到同一个下标。
+            if (Settings.OrderMode == MultiResultOrderMode.Sequential)
+            {
+                Settings.LastIndex = pickedIndex;
+            }
         }
 
         var group = groups[pickedIndex];
+        if (group is null)
+        {
+            logger.LogWarning("多结果行动：选中的候选组为 null，已跳过 index={Index}", pickedIndex);
+            return;
+        }
+
+        var actions = group.Actions;
         logger.LogDebug(
             "多结果行动触发：模式={Mode}，选第 {Index} 个组（{Name}），Action 数={Count}",
-            Settings.OrderMode, pickedIndex, group.Name, group.Actions.ActionItems.Count);
+            Settings.OrderMode, pickedIndex, group.Name, actions?.ActionItems.Count ?? 0);
 
-        if (group.Actions.ActionItems.Count > 0)
+        if (actions is { ActionItems.Count: > 0 })
         {
             // 单个 Action 抛异常不应阻断后续 Action；IActionService.InvokeActionSetAsync
             // 本身已经捕获每个 ActionItem 的错误并继续。
             try
             {
-                await actionService.InvokeActionSetAsync(group.Actions);
+                await actionService.InvokeActionSetAsync(actions);
             }
             catch (Exception ex)
             {
                 logger.LogError(ex, "多结果行动：执行第 {Index} 个组的 Action 链时出现未捕获异常", pickedIndex);
             }
-        }
-
-        // 顺序模式：写回 LastIndex 以便下次循环
-        if (Settings.OrderMode == MultiResultOrderMode.Sequential)
-        {
-            Settings.LastIndex = pickedIndex;
         }
     }
 

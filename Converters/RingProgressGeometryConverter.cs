@@ -33,7 +33,7 @@ public class RingProgressGeometryConverter : IMultiValueConverter
 
         var remaining = values[0] is double r ? r : 0.0;
         var max = values[1] is double m ? m : 0.0;
-        if (max <= 0)
+        if (!double.IsFinite(remaining) || !double.IsFinite(max) || max <= 0)
         {
             return null;
         }

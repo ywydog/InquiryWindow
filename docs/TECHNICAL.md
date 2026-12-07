@@ -94,8 +94,9 @@ Action 元信息集中在 `Plugin.ActionRegistrations`（id / 名称 / 图标）
   - 交互融合：用覆盖层替代独立窗口。
 - 「详细设置」是独立的三栏窗口（窗口设置 / 按钮列表 / 按钮详情），直接编辑同一个设置实例。
   - 打开窗口时会深拷贝一份设置快照；点「保存」提交，点「取消」或标题栏 X 关闭时用快照回滚本次修改。
-  - 「预览弹窗」以预览模式运行，只展示外观：点击按钮仅关闭预览，不执行 Action 链、不进行身份验证，也不启动自动执行 / 交互倒计时。
-- 按钮列表支持拖拽排序；拖拽逻辑由 `Helpers/ButtonDragDropHandler` 统一实现，设置面板与详细设置窗口共用。
+  - 「预览弹窗」以预览模式运行，只展示外观：点击按钮仅关闭预览，不执行 Action 链、不进行身份验证，也不启动自动执行 / 交互倒计时；预览窗口允许快捷键关闭，避免配置损坏时空按钮把用户困住。
+- 按钮列表支持拖拽排序；拖拽逻辑由 `Helpers/ButtonDragDropHandler` 统一实现，设置面板与详细设置窗口共用。鼠标左键、触摸和手写笔都可作为拖动起点。
+- `Buttons` 为空时行动直接无操作（即使启用自动执行），不会显示一个没有任何可点击按钮的窗口。
 
 ### 4.3 多结果行动 `InquiryWindow.MultiResult`
 
@@ -105,6 +106,7 @@ Action 元信息集中在 `Plugin.ActionRegistrations`（id / 名称 / 图标）
   - `Random`：每次独立随机。
   - `RandomNoRepeat`：`RemainingOrder` + `Cursor` 维护洗牌队列；二者是运行时状态，不持久化。
 - 集合增删导致旧索引失效时，`MultiResultAction` 会自动重洗。
+- 多个触发器并发调用时，选择队列与顺序游标在进程内串行更新，避免同一轮重复选中。
 
 ## 5. 配置与持久化
 
@@ -196,22 +198,23 @@ xmlns:icons="clr-namespace:ClassIsland.Core.Icons;assembly=ClassIsland.Core"
 
 ## 7. 窗口与交互实现
 
-- 独立弹窗（询问窗 / 多按钮询问）为无边框 `Window`：`WindowDecorations=None`、透明宿主、无标题栏，内容卡片自绘圆角；通过 `ShowDialogCompat` / `ShowDialog` 统一选择 owner 并显示。
-- 无标题栏窗口支持无把手拖动：按住卡片内边距等空白区域移动超过阈值即可移动窗口；按在按钮、输入框、滚动容器等交互控件上不启动拖动，短按仍正常触发按钮。鼠标阈值 4 DIP，触摸 / 手写笔 12 DIP。
+- 独立弹窗（询问窗 / 多按钮询问）为无边框 `Window`：`WindowDecorations=None`、透明宿主、无标题栏，内容卡片自绘圆角与不透明主题背景；通过 `ShowDialogCompat` / `ShowDialog` 统一选择 owner 并显示。
+- 无标题栏窗口支持无把手拖动：鼠标 / 手写笔从卡片内边距或正文文字区域移动超过阈值即可移动窗口；触摸优先保留 `ScrollViewer` 滚动，只从卡片内边距拖动。按钮、输入框、滚动条等交互控件上不启动拖动，短按仍正常触发按钮。鼠标阈值 4 DIP，触摸 / 手写笔 12 DIP。
 - 多按钮弹窗关闭规则：
   - 默认拦截 `Closing`，必须点弹窗按钮关闭；不存在“允许标题栏关闭”设置；
   - 不允许 Esc / Alt+F4 等快捷键关闭，只有弹窗按钮或自动执行能结束；
   - 不提供最小化 / 最大化按钮，系统最小化会自动还原。
-- 自定义尺寸在打开前应用；`OnOpened` 再按屏幕工作区（`Screens.WorkingArea / RenderScaling`）收缩，避免超出屏幕。
+- 自定义尺寸在打开前应用；`OnOpened` 再按屏幕工作区（`Screens.WorkingArea / RenderScaling`）收缩，并同步收缩 `MinWidth` / `MinHeight`，避免小屏下窗口仍超出工作区。
 - 自动执行/交互倒计时由 `SmoothCountdown` 驱动：16 ms 一帧更新进度，文字只在整秒变化。
   - 倒计时文案统一走 `Services/CountdownTextFormatter`；
-  - 进度条样式状态由 `Models/CountdownPresentation` 提供，询问窗与多按钮询问的 ViewModel 共同继承；
+  - 进度条样式状态由 `Models/CountdownPresentation` 提供，询问窗与多按钮询问的 ViewModel 共同继承；未知样式索引按“仅文字”处理；
   - 线性 / 环形 / 仅文字三种进度样式由 `Controls/CountdownIndicator` 渲染，窗口版与交互融合版共用。
-- 交互融合由 `InquiryWindowFusionOverlay` 实现，窗口属性与 SystemTools 覆盖层保持一致：无边框、透明、置顶、不显示任务栏图标、手动定位、禁止缩放/最大化/最小化。
+- 交互融合由 `InquiryWindowFusionOverlay` 实现：无边框、透明窗口 + 半透明遮罩、置顶、不显示任务栏图标、手动定位、禁止缩放/最大化/最小化。
   - 显示期间通过 `MainWindowVisibilityGuard` 临时隐藏 ClassIsland 主界面内容（`SettingsService.Settings.IsMainWindowVisible = false`），关闭覆盖层时恢复原状态；宿主未公开 API，使用反射访问设置对象，失败时安全降级为不隐藏。
-  - 定位取 `PART_GridWrapper` 各实例屏幕矩形的并集（物理像素，按 `RenderScaling` 换算 DIP）；可见区域取不到时退回布局区域，仍失败则沿用上次成功结果。
+  - 定位取 `PART_GridWrapper` 各实例屏幕矩形的并集（物理像素，按 `RenderScaling` 换算 DIP）；可见区域取不到时退回布局区域，仍失败则使用本次覆盖层上一次成功结果。
   - 不设置 `Owner`，避免 owned window 被宿主置顶 / 最小化连带处理；Windows 下用 `SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE)` 重新声明置顶，并在宿主激活时与 500 ms 定时器兜底，防止被同样置顶的主界面压住。
-  - 跟随宿主亮 / 暗主题；宿主主界面关闭、最小化或隐藏时关闭覆盖层，避免行动永久等待。
+  - 内容宿主显式限制宽度与最大高度，内容过长时由内部 `ScrollViewer` 滚动，避免被覆盖层窗口裁掉。
+  - 跟随宿主亮 / 暗主题；宿主主界面关闭、最小化或隐藏时关闭覆盖层，避免行动永久等待；隐藏主界面触发的折叠 / 尺寸变化不会误触发关闭。
   - 询问窗覆盖层通过统一的 `Finish(result, closeOverlay)` 结束流程：停表、复位倒计时状态、返回结果；用户快捷键（Alt+F4）被拦截，只有内容按钮或宿主生命周期可以关闭。
 - Markdown 渲染使用 `MarkdownScrollViewer`，关闭 `IsMarkdownRendered` 时切换为纯文本 `TextBlock`，两者互斥显示。
 

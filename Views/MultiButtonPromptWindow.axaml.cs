@@ -29,6 +29,13 @@ public partial class MultiButtonPromptWindow : Window
                 return;
             }
 
+            // 预览窗口没有运行时按钮可点（例如配置损坏导致按钮为空）时，
+            // 允许快捷键关闭，避免把用户困在预览里；正式弹窗仍然必须点按钮。
+            if (DataContext is MultiButtonPromptViewModel { IsPreviewMode: true })
+            {
+                return;
+            }
+
             e.Cancel = true;
         };
 
@@ -61,12 +68,14 @@ public partial class MultiButtonPromptWindow : Window
         if (_subscribedVm is not null)
         {
             _subscribedVm.RequestClose -= CloseWindow;
+            _subscribedVm.OwnerWindow = null;
             _subscribedVm.Cleanup();
             _subscribedVm = null;
         }
         if (DataContext is MultiButtonPromptViewModel vm)
         {
             vm.RequestClose += CloseWindow;
+            vm.OwnerWindow = this;
             _subscribedVm = vm;
             ApplyCustomSize(vm);
         }
@@ -83,8 +92,10 @@ public partial class MultiButtonPromptWindow : Window
             return;
         }
 
-        Width = Math.Max(MinWidth, vm.CustomWindowWidth);
-        Height = Math.Max(MinHeight, vm.CustomWindowHeight);
+        Width = Math.Max(MinWidth,
+            double.IsFinite(vm.CustomWindowWidth) ? vm.CustomWindowWidth : 500);
+        Height = Math.Max(MinHeight,
+            double.IsFinite(vm.CustomWindowHeight) ? vm.CustomWindowHeight : 280);
     }
 
     /// <summary>
@@ -110,6 +121,10 @@ public partial class MultiButtonPromptWindow : Window
             var scaling = RenderScaling > 0 ? RenderScaling : 1.0;
             var maxWidth = screen.WorkingArea.Width / scaling;
             var maxHeight = screen.WorkingArea.Height / scaling;
+
+            // 最小尺寸也不能超过工作区，否则窗口无法完整显示。
+            MinWidth = Math.Min(MinWidth, maxWidth);
+            MinHeight = Math.Min(MinHeight, maxHeight);
             if (Width > maxWidth)
             {
                 Width = maxWidth;
@@ -128,7 +143,14 @@ public partial class MultiButtonPromptWindow : Window
     private void CloseWindow()
     {
         _allowClose = true;
-        Close();
+        try
+        {
+            Close();
+        }
+        catch (InvalidOperationException)
+        {
+            // 宿主正在关闭等情况下忽略重复关闭。
+        }
     }
 
     protected override void OnClosed(EventArgs e)
@@ -136,6 +158,7 @@ public partial class MultiButtonPromptWindow : Window
         if (_subscribedVm is not null)
         {
             _subscribedVm.RequestClose -= CloseWindow;
+            _subscribedVm.OwnerWindow = null;
             _subscribedVm.Cleanup();
             _subscribedVm = null;
         }
@@ -144,13 +167,24 @@ public partial class MultiButtonPromptWindow : Window
 
     /// <summary>
     /// 弹窗显示，兼容 root window 不存在的情况。返回 Task 等弹窗关闭。
+    /// <paramref name="owner"/> 为空时回退到宿主根窗口（预览时可显式传入详细设置窗口）。
     /// </summary>
-    public async Task ShowDialogCompat()
+    public async Task ShowDialogCompat(Window? owner = null)
     {
-        var owner = AppBase.Current.GetRootWindow();
+        owner ??= AppBase.Current.GetRootWindow() as Window;
         if (owner is Window windowOwner)
         {
-            await ShowDialog<object?>(windowOwner);
+            // 宿主窗口先关闭时主动结束模态弹窗，避免关闭守卫把弹窗留成孤立窗口。
+            void OnOwnerClosed(object? s, EventArgs e) => CloseWindow();
+            windowOwner.Closed += OnOwnerClosed;
+            try
+            {
+                await ShowDialog<object?>(windowOwner);
+            }
+            finally
+            {
+                windowOwner.Closed -= OnOwnerClosed;
+            }
         }
         else
         {

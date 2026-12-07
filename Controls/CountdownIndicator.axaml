@@ -14,16 +14,17 @@
         <StackPanel Spacing="8" IsVisible="{Binding IsLineProgressStyle}">
             <TextBlock Text="{Binding CountdownText}"
                        FontSize="14"
-                       FontWeight="DemiBold" />
+                       FontWeight="DemiBold"
+                       TextWrapping="Wrap" />
             <ProgressBar Height="5"
                          Minimum="0"
                          Maximum="{Binding AutoExecuteMaxSeconds}"
                          Value="{Binding AutoExecuteRemainingSeconds}"
                          Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
         </StackPanel>
-        <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsRingProgressStyle}">
+        <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsRingProgressStyle}">
             <!-- 环形（Ellipse 背景环 + Path 进度弧，样式参照本体 CountDownComponent） -->
-            <Panel Width="22" Height="22" VerticalAlignment="Center">
+            <Panel Grid.Column="0" Width="22" Height="22" VerticalAlignment="Center">
                 <Ellipse Width="21.4" Height="21.4"
                          Stroke="{DynamicResource ControlStrongStrokeColorDisabledBrush}"
                          StrokeThickness="2.6"
@@ -41,14 +42,18 @@
                     </Path.Data>
                 </Path>
             </Panel>
-            <TextBlock Text="{Binding CountdownText}"
+            <TextBlock Grid.Column="1"
+                       Text="{Binding CountdownText}"
+                       Margin="10,0,0,0"
                        FontSize="14"
                        FontWeight="DemiBold"
+                       TextWrapping="Wrap"
                        VerticalAlignment="Center" />
-        </StackPanel>
+        </Grid>
         <TextBlock Text="{Binding CountdownText}"
                    FontSize="14"
                    FontWeight="DemiBold"
+                   TextWrapping="Wrap"
                    IsVisible="{Binding IsNoneProgressStyle}" />
     </Panel>
 </UserControl>

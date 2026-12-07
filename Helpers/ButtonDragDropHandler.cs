@@ -41,7 +41,7 @@ internal sealed class ButtonDragDropHandler
     public void OnHandlePressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is not Border handle) return;
-        if (!e.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
+        if (!IsPrimaryPointer(e, handle)) return;
 
         _dragSourceHandle = handle;
         _dragStartPoint = e.GetPosition(handle);
@@ -73,6 +73,10 @@ internal sealed class ButtonDragDropHandler
         }
         catch (Exception ex)
         {
+            if (sender is InputElement)
+            {
+                e.Pointer.Capture(null);
+            }
             ResetDragState();
             _logError?.Invoke(ex);
         }
@@ -82,7 +86,7 @@ internal sealed class ButtonDragDropHandler
     {
         if (sender is not Border handle) return;
         if (_dragSourceHandle != handle || _dragStartPoint is null) return;
-        if (!e.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
+        if (!IsPrimaryPointer(e, handle)) return;
 
         var now = e.GetPosition(handle);
         if (Math.Abs(now.X - _dragStartPoint.Value.X) + Math.Abs(now.Y - _dragStartPoint.Value.Y) <
@@ -175,4 +179,9 @@ internal sealed class ButtonDragDropHandler
         _dragStartPoint = null;
         _dragPressedArgs = null;
     }
+
+    /// <summary>鼠标左键、触摸或手写笔都视为有效拖动起点。</summary>
+    private static bool IsPrimaryPointer(PointerEventArgs e, Control reference) =>
+        e.Pointer.Type is PointerType.Touch or PointerType.Pen
+        || e.GetCurrentPoint(reference).Properties.IsLeftButtonPressed;
 }

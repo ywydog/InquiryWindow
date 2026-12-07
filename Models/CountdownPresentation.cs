@@ -27,8 +27,9 @@ public partial class CountdownPresentation : ObservableObject
     /// <summary>是否使用环形（圆环）进度样式。</summary>
     public bool IsRingProgressStyle => CountdownBarStyleIndex == RingStyleIndex;
 
-    /// <summary>是否隐藏进度指示（仅显示倒计时文字）。</summary>
-    public bool IsNoneProgressStyle => CountdownBarStyleIndex == NoneStyleIndex;
+    /// <summary>是否隐藏进度指示（仅显示倒计时文字）。未知索引也按隐藏处理，保证文案仍可见。</summary>
+    public bool IsNoneProgressStyle =>
+        CountdownBarStyleIndex != LineStyleIndex && CountdownBarStyleIndex != RingStyleIndex;
 
     partial void OnCountdownBarStyleIndexChanged(int value)
     {

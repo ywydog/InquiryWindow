@@ -30,12 +30,14 @@
             Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
         <Panel>
             <!-- 背景层（最底层）：有图时铺满。
-                 注：Avalonia 12 运行时 ImageBrush 无参构造不存在，若在 XAML 使用会把
-                 运行时弹窗搞崩（MissingMethodException）。故平铺(Tile)模式不再用 ImageBrush，
-                 退化为按 Stretch=None 显示原始大小。 -->
+                 普通缩放使用 Image；平铺使用 ImageBrush（Avalonia 12 运行时不能使用
+                 XAML 里的无参 ImageBrush 构造，画刷由 ViewModel 用带源构造创建）。 -->
             <Panel IsVisible="{Binding HasBackgroundImage}">
+                <Border Background="{Binding BackgroundTileBrush}"
+                        IsVisible="{Binding IsTileBackground}" />
                 <Image Source="{Binding BackgroundImage}"
-                       Stretch="{Binding BackgroundImageStretch}" />
+                       Stretch="{Binding BackgroundImageStretch}"
+                       IsVisible="{Binding IsNonTileBackground}" />
             </Panel>
 
             <!-- 蒙层：有背景时加 rgba(0,0,0,0.25)，提高文字可读性 -->
@@ -107,37 +109,49 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- 按钮列表：横向自动换行，每行右对齐；按钮过多或窗口过窄时不会溢出 -->
-                <ItemsControl Grid.Row="1" ItemsSource="{Binding Buttons}" Margin="0,14,0,0">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel Orientation="Horizontal"
-                                       ItemSpacing="10" LineSpacing="10"
-                                       ItemsAlignment="End" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="models:MultiButtonPromptButton">
-                            <Button MinWidth="96" Height="34"
-                                    Classes.accent="{Binding IsAccent}"
-                                    Classes.customAccent="{Binding IsCustomAccent}"
-                                    Background="{Binding ButtonBackground, Converter={x:Static converters:NullToUnsetConverter.Instance}}"
-                                    IsEnabled="{Binding IsCountdownReady}"
-                                    Command="{Binding $parent[UserControl].DataContext.PressButtonCommand}"
-                                    CommandParameter="{Binding}">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <controls:FAIconSourceElement IconSource="{Binding IconSource}"
-                                                                 Width="14" Height="14"
-                                                                 Classes="repair-fontsize"
-                                                                 TextElement.FontSize="14"
-                                                                 VerticalAlignment="Center" />
-                                    <!-- 按钮文字：交互倒计时锁定期间显示 "Name (Ns)"，其余显示 Name。 -->
-                                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                <!-- 按钮列表：横向自动换行，每行右对齐；按钮过多或窗口过窄时不会溢出。
+                     外层限制最大高度并提供滚动，避免大量按钮把内容区完全挤没。 -->
+                <ScrollViewer Grid.Row="1"
+                              Margin="0,14,0,0"
+                              MaxHeight="120"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{Binding Buttons}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal"
+                                           ItemSpacing="10" LineSpacing="10"
+                                           ItemsAlignment="End" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="models:MultiButtonPromptButton">
+                                <Button MinWidth="96" Height="34"
+                                        ToolTip.Tip="{Binding DisplayName}"
+                                        Classes.accent="{Binding IsAccent}"
+                                        Classes.customAccent="{Binding IsCustomAccent}"
+                                        Background="{Binding ButtonBackground, Converter={x:Static converters:NullToUnsetConverter.Instance}}"
+                                        IsEnabled="{Binding IsCountdownReady}"
+                                        Command="{Binding $parent[UserControl].DataContext.PressButtonCommand}"
+                                        CommandParameter="{Binding}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <controls:FAIconSourceElement IconSource="{Binding IconSource}"
+                                                                     IsVisible="{Binding IconSource, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                                                     Width="14" Height="14"
+                                                                     Classes="repair-fontsize"
+                                                                     TextElement.FontSize="14"
+                                                                     VerticalAlignment="Center" />
+                                        <!-- 按钮文字：交互倒计时锁定期间显示 "Name (Ns)"，其余显示 Name。 -->
+                                        <TextBlock Text="{Binding DisplayName}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   MaxWidth="220"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
 
             </Grid>
         </Panel>

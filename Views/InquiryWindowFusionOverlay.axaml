@@ -23,6 +23,8 @@
     <Grid Background="#4D000000">
         <ContentControl x:Name="ContentHost"
                         HorizontalAlignment="Center"
-                        VerticalAlignment="Center" />
+                        VerticalAlignment="Center"
+                        HorizontalContentAlignment="Stretch"
+                        VerticalContentAlignment="Top" />
     </Grid>
 </Window>

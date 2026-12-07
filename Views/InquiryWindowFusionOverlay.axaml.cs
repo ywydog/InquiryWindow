@@ -46,6 +46,12 @@ public partial class InquiryWindowFusionOverlay : Window
     private bool _isClosed;
 
     /// <summary>
+    /// 正在写入宿主主界面可见性。ClassIsland 会因此折叠主界面内容并触发
+    /// SizeChanged / IsVisibleChanged，此时不能把覆盖层当成“宿主已关闭”或重新贴合。
+    /// </summary>
+    private bool _isApplyingHostVisibility;
+
+    /// <summary>
     /// 仅允许覆盖层内部主动关闭（弹窗按钮 / 自动执行 / 宿主生命周期）。
     /// 用户无法通过 Alt+F4 等快捷键关闭。
     /// </summary>
@@ -153,6 +159,21 @@ public partial class InquiryWindowFusionOverlay : Window
             Height = double.NaN;
             SizeToContent = SizeToContent.Height;
             MaxHeight = 800;
+            try
+            {
+                var screen = Screens.Primary;
+                if (screen is not null)
+                {
+                    var scaling = RenderScaling > 0 ? RenderScaling : 1.0;
+                    Width = Math.Min(500, Math.Max(160, screen.WorkingArea.Width / scaling - 32));
+                    MaxHeight = Math.Min(800, Math.Max(160, screen.WorkingArea.Height / scaling - 32));
+                }
+            }
+            catch (Exception)
+            {
+                // 屏幕信息不可用时保留 800 上限。
+            }
+            UpdateContentHostSize();
             return;
         }
 
@@ -162,9 +183,18 @@ public partial class InquiryWindowFusionOverlay : Window
         // 避免 owned window 在宿主置顶 / 最小化时被连带处理。
         ApplyHostTheme(host);
         UpdateHostBounds();
+        UpdateContentHostSize();
 
         // 先取好主界面几何，再隐藏主界面内容；关闭覆盖层时恢复。
-        _mainWindowVisibility = MainWindowVisibilityGuard.Hide(logger);
+        _isApplyingHostVisibility = true;
+        try
+        {
+            _mainWindowVisibility = MainWindowVisibilityGuard.Hide(logger);
+        }
+        finally
+        {
+            _isApplyingHostVisibility = false;
+        }
 
         // 主界面被拖动 / 缩放 / 跨屏 DPI 变化时，覆盖层跟随移动，避免弹窗脱节。
         host.PositionChanged += OnHostPositionChanged;
@@ -215,13 +245,21 @@ public partial class InquiryWindowFusionOverlay : Window
 
     private void OnHostPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
+        if (_isApplyingHostVisibility)
+        {
+            // 隐藏主界面会主动折叠内容，这是预期变化，不能当成宿主退出。
+            return;
+        }
+
         if (e.Property == Window.WindowStateProperty && _host?.WindowState == WindowState.Minimized)
         {
             // 主界面最小化后覆盖层不应独立留在桌面上。
             CloseFromHost();
         }
-        else if (e.Property == Visual.IsVisibleProperty && _host is { IsVisible: false })
+        else if (e.Property == Visual.IsVisibleProperty && _host is { IsVisible: false } &&
+                 _mainWindowVisibility is null)
         {
+            // 由我们自己的可见性守卫导致的隐藏不关闭覆盖层；只有用户 / 宿主主动隐藏才关闭。
             CloseFromHost();
         }
     }
@@ -305,7 +343,8 @@ public partial class InquiryWindowFusionOverlay : Window
     private void UpdateHostBounds()
     {
         // 关闭过程中 / 隐藏主界面期间，宿主可能因内容折叠触发尺寸变化，不能据此缩放覆盖层。
-        if (_host is not { } host || _isClosed || _mainWindowVisibility is not null)
+        if (_host is not { } host || _isClosed || _isApplyingHostVisibility ||
+            _mainWindowVisibility is not null)
         {
             return;
         }
@@ -338,14 +377,38 @@ public partial class InquiryWindowFusionOverlay : Window
         }
     }
 
-    private static (PixelPoint Position, double Width, double Height)? _lastIslandRect;
+    /// <summary>
+    /// 内容在融合覆盖层里不能沿用独立窗口的固定尺寸：给 ContentHost 一个明确宽度，
+    /// 并在高度上留出边距，确保内容卡片过大时内部的 ScrollViewer 能正常滚动而不是被窗口裁掉。
+    /// </summary>
+    private void UpdateContentHostSize()
+    {
+        if (ContentHost is null)
+        {
+            return;
+        }
+
+        var width = double.IsFinite(Width) && Width > 0 ? Width : 500;
+        var height = double.IsFinite(Height) && Height > 0
+            ? Height
+            : double.IsFinite(MaxHeight) && MaxHeight > 0
+                ? MaxHeight
+                : double.PositiveInfinity;
+
+        ContentHost.Width = Math.Max(1, Math.Min(500, width));
+        ContentHost.MaxHeight = double.IsInfinity(height)
+            ? 800
+            : Math.Max(1, height - 32);
+    }
+
+    private (PixelPoint Position, double Width, double Height)? _lastIslandRect;
 
     /// <summary>
     /// 计算主界面可见区域（PART_GridWrapper 各实例的屏幕矩形并集，单位为物理像素）。
     /// 与 SystemTools 的 MainWindowAreaService 一致：可见区域取不到时退回到布局区域，
     /// 仍取不到则沿用上一次成功结果，避免主界面隐藏 / 最小化瞬间弹窗跳到错误位置。
     /// </summary>
-    private static (PixelPoint Position, double Width, double Height)? GetIslandScreenRect(Window host)
+    private (PixelPoint Position, double Width, double Height)? GetIslandScreenRect(Window host)
     {
         try
         {
@@ -434,11 +497,11 @@ public partial class InquiryWindowFusionOverlay : Window
         }
         overlay.ContentHost.Content = content;
 
-        // 内容就绪后再定位并隐藏主界面，避免中途提前返回导致主界面停留在隐藏状态。
-        overlay.AttachToHost(GetHostWindow(), logger);
-
         try
         {
+            // 内容就绪后再定位并隐藏主界面，避免中途提前返回导致主界面停留在隐藏状态。
+            overlay.AttachToHost(GetHostWindow(), logger);
+
             var tcs = new TaskCompletionSource<InquiryWindowResult>();
             SmoothCountdown? countdown = null;
 
@@ -515,7 +578,9 @@ public partial class InquiryWindowFusionOverlay : Window
         }
         finally
         {
+            overlay.CloseFromOwner();
             overlay.RestoreMainWindowVisibility();
+            overlay.DetachHost();
         }
     }
 
@@ -542,14 +607,17 @@ public partial class InquiryWindowFusionOverlay : Window
         }
         overlay.ContentHost.Content = content;
 
-        // 内容就绪后再定位并隐藏主界面，避免中途提前返回导致主界面停留在隐藏状态。
-        overlay.AttachToHost(GetHostWindow(), logger);
-
         // ViewModel 通过 RequestClose 请求关闭（用户点了某个按钮）。
         void OnRequestClose() => overlay.CloseFromOwner();
 
+        // 操作验证窗口以覆盖层为 owner，避免被置顶的覆盖层压住。
+        vm.OwnerWindow = overlay;
+
         try
         {
+            // 内容就绪后再定位并隐藏主界面，避免中途提前返回导致主界面停留在隐藏状态。
+            overlay.AttachToHost(GetHostWindow(), logger);
+
             vm.RequestClose += OnRequestClose;
 
             var tcs = new TaskCompletionSource();
@@ -579,8 +647,11 @@ public partial class InquiryWindowFusionOverlay : Window
         finally
         {
             vm.RequestClose -= OnRequestClose;
+            vm.OwnerWindow = null;
             vm.Cleanup();
+            overlay.CloseFromOwner();
             overlay.RestoreMainWindowVisibility();
+            overlay.DetachHost();
         }
     }
 }

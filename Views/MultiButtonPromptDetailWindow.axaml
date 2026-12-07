@@ -128,7 +128,7 @@
                                 <StackPanel Spacing="8">
                                     <TextBlock Text="弹窗基础" Classes="pane-card-title" />
                                     <StackPanel Spacing="4">
-                                        <TextBlock Text="窗口标题" FontSize="11"
+                                        <TextBlock Text="窗口标题（顶部小字 / 系统窗口标题）" FontSize="11"
                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                         <TextBox Text="{Binding Settings.Title, Mode=TwoWay}" />
                                     </StackPanel>
@@ -250,7 +250,7 @@
                                                                        SpinButtonPlacementMode="Inline"
                                                                        Minimum="1" Maximum="3600"
                                                                        SmallChange="1" LargeChange="5"
-                                                                       Value="{Binding Settings.AutoExecuteSeconds, Converter={x:Static ci:NotNaNConverter.Instance}}" />
+                                                                       Value="{Binding Settings.AutoExecuteSeconds, Mode=TwoWay, Converter={x:Static ci:NotNaNConverter.Instance}}" />
                                             </StackPanel>
                                             <StackPanel Grid.Column="1" Spacing="4" Margin="4,0,0,0">
                                                 <TextBlock Text="进度条样式" FontSize="11"
@@ -314,7 +314,7 @@
                                                                   SpinButtonPlacementMode="Inline"
                                                                   Minimum="360" Maximum="7680"
                                                                   SmallChange="10" LargeChange="100"
-                                                                  Value="{Binding Settings.CustomWindowWidth, Converter={x:Static ci:NotNaNConverter.Instance}}" />
+                                                                  Value="{Binding Settings.CustomWindowWidth, Mode=TwoWay, Converter={x:Static ci:NotNaNConverter.Instance}}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" Spacing="4" Margin="4,0,0,0">
                                             <TextBlock Text="高度（DIP）" FontSize="11"
@@ -323,7 +323,7 @@
                                                                   SpinButtonPlacementMode="Inline"
                                                                   Minimum="220" Maximum="4320"
                                                                   SmallChange="10" LargeChange="100"
-                                                                  Value="{Binding Settings.CustomWindowHeight, Converter={x:Static ci:NotNaNConverter.Instance}}" />
+                                                                  Value="{Binding Settings.CustomWindowHeight, Mode=TwoWay, Converter={x:Static ci:NotNaNConverter.Instance}}" />
                                         </StackPanel>
                                     </Grid>
                                     <TextBlock Margin="24,0,0,0" FontSize="11"
@@ -375,7 +375,7 @@
                                     <TextBlock Text="新建按钮" />
                                 </StackPanel>
                             </Button>
-                            <TextBox x:Name="SearchBox" Watermark="搜索按钮名..."
+                            <TextBox x:Name="SearchBox" PlaceholderText="搜索按钮名..."
                                      TextChanged="OnSearchTextChanged" />
                         </StackPanel>
                     </Border>
@@ -401,6 +401,7 @@
                                     <Grid ColumnDefinitions="Auto,Auto,*,Auto">
                                         <controls:FAIconSourceElement Grid.Column="0"
                                                                      IconSource="{Binding IconSource}"
+                                                                     IsVisible="{Binding IconSource, Converter={x:Static ObjectConverters.IsNotNull}}"
                                                                      Width="14" Height="14"
                                                                      Classes="repair-fontsize"
                                                                      TextElement.FontSize="14"
@@ -419,7 +420,9 @@
                                                        HorizontalAlignment="Center" />
                                         </Border>
                                         <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Name}" />
+                                            <TextBlock Text="{Binding Name}"
+                                                       ToolTip.Tip="{Binding Name}"
+                                                       TextTrimming="CharacterEllipsis" />
                                             <TextBlock Text="{Binding Actions.ActionItems.Count, StringFormat={}{0} actions}"
                                                        FontSize="10"
                                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
@@ -458,7 +461,7 @@
                                 <TextBlock Text="按钮基础信息" Classes="pane-card-title" />
                                 <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
                                     <TextBox Grid.Row="0" Grid.Column="0"
-                                             Watermark="按钮名称"
+                                             PlaceholderText="按钮名称"
                                              Text="{Binding ActiveButton.Name, Mode=TwoWay}" />
                                     <StackPanel Grid.Row="0" Grid.Column="1"
                                                 Orientation="Horizontal" Spacing="4" Margin="6,0,0,0">
@@ -516,7 +519,7 @@
                                                                    SpinButtonPlacementMode="Inline"
                                                                    Minimum="0" Maximum="60"
                                                                    SmallChange="1" LargeChange="5"
-                                                                   Value="{Binding ActiveButton.CountdownSeconds, Converter={x:Static ci:NotNaNConverter.Instance}}" />
+                                                                   Value="{Binding ActiveButton.CountdownSeconds, Mode=TwoWay, Converter={x:Static ci:NotNaNConverter.Instance}}" />
                                         </StackPanel>
                                     </Grid>
                                     <TextBlock Text="仅锁定本按钮，倒计时期间按钮呈禁用态并显示剩余秒数，不会自动执行 Action。"

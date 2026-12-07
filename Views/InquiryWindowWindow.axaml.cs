@@ -40,6 +40,9 @@ public partial class InquiryWindowWindow : Window
             e.Cancel = true;
         };
 
+        // 窗口被系统关闭 / 主窗口退出时停止计时，避免计时器继续持有已关闭窗口的 ViewModel。
+        Closed += (_, _) => CancelAutoExecuteCountdown();
+
         // 拦截最小化：自动还原
         this.GetObservable(WindowStateProperty).Subscribe(s =>
         {
@@ -63,10 +66,7 @@ public partial class InquiryWindowWindow : Window
         set
         {
             Title = value;
-            if (string.IsNullOrEmpty(_vm.WindowCaption))
-            {
-                _vm.WindowCaption = value;
-            }
+            _vm.WindowCaption = value;
         }
     }
 
@@ -174,7 +174,17 @@ public partial class InquiryWindowWindow : Window
 
         if (owner is Window windowOwner)
         {
-            return await base.ShowDialog<InquiryWindowResult>(windowOwner);
+            // 宿主窗口先关闭时主动结束模态弹窗，避免关闭守卫把弹窗留成孤立窗口。
+            void OnOwnerClosed(object? s, EventArgs e) => CloseProgrammatically();
+            windowOwner.Closed += OnOwnerClosed;
+            try
+            {
+                return await base.ShowDialog<InquiryWindowResult>(windowOwner);
+            }
+            finally
+            {
+                windowOwner.Closed -= OnOwnerClosed;
+            }
         }
 
         Show();
@@ -257,7 +267,51 @@ public partial class InquiryWindowWindow : Window
     private void CloseProgrammatically()
     {
         _allowClose = true;
-        base.Close(Result);
+        if (!IsVisible)
+        {
+            // 窗口可能尚未显示（例如极短的倒计时在 ShowDialog 前归零），Close 会抛异常。
+            return;
+        }
+
+        try
+        {
+            base.Close(Result);
+        }
+        catch (InvalidOperationException)
+        {
+            // 宿主正在关闭等情况下忽略重复关闭。
+        }
+    }
+
+    protected override void OnOpened(EventArgs e)
+    {
+        base.OnOpened(e);
+        ClampToWorkingArea();
+    }
+
+    /// <summary>小屏 / 高缩放下按工作区收缩默认 500×240，避免窗口超出屏幕。</summary>
+    private void ClampToWorkingArea()
+    {
+        try
+        {
+            var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+            if (screen is null)
+            {
+                return;
+            }
+
+            var scaling = RenderScaling > 0 ? RenderScaling : 1.0;
+            var maxWidth = screen.WorkingArea.Width / scaling;
+            var maxHeight = screen.WorkingArea.Height / scaling;
+
+            MinHeight = Math.Min(MinHeight, maxHeight);
+            if (Width > maxWidth) Width = maxWidth;
+            if (Height > maxHeight) Height = maxHeight;
+        }
+        catch (Exception)
+        {
+            // 屏幕信息不可用时保持默认尺寸。
+        }
     }
 
     /// <summary>

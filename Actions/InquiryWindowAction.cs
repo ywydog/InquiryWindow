@@ -49,8 +49,16 @@ public class InquiryWindowAction(
         if (Settings.IsInteractiveFusion)
         {
             // 5.0 「交互融合」模式：把询问内容融合到 ClassIsland 主界面覆盖层显示（而非独立窗口）
-            result = await InquiryWindowFusionOverlay.ShowInquiryWindowAsync(
-                Settings, logger, titleResolved, bodyResolved, hasPath, icon);
+            try
+            {
+                result = await InquiryWindowFusionOverlay.ShowInquiryWindowAsync(
+                    Settings, logger, titleResolved, bodyResolved, hasPath, icon);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "交互融合模式显示询问窗失败，按取消处理。");
+                result = InquiryWindowResult.Cancel;
+            }
             logger.LogDebug("交互融合模式：用户选择：{Result}", result == InquiryWindowResult.Execute ? "执行" : "取消");
         }
         else
@@ -75,13 +83,27 @@ public class InquiryWindowAction(
             // 4.5 若启用自动执行，则启动倒计时（仅在有目标路径时倒计时才有意义）
             if (Settings.IsAutoExecuteEnabled && hasPath)
             {
-                window.StartAutoExecuteCountdown((int)Math.Ceiling(Settings.AutoExecuteSeconds), Settings.CountdownBarStyleIndex);
+                var seconds = double.IsFinite(Settings.AutoExecuteSeconds)
+                    ? Math.Max(1, (int)Math.Ceiling(Settings.AutoExecuteSeconds))
+                    : 1;
+                window.StartAutoExecuteCountdown(seconds, Settings.CountdownBarStyleIndex);
             }
 
             var owner = AppBase.Current.GetRootWindow() as Window;
-            result = await window.ShowDialog(owner);
+            try
+            {
+                result = await window.ShowDialog(owner);
+            }
+            finally
+            {
+                // 窗口显示失败 / 宿主提前退出时也要停止计时器。
+                window.CancelAutoExecuteCountdown();
+            }
             logger.LogDebug("用户选择：{Result}", result == InquiryWindowResult.Execute ? "执行" : "取消");
         }
+
+        // 弹窗已关闭 / 覆盖层已释放，图标位图不再需要。
+        icon?.Dispose();
 
         // 5. 根据结果处理
         if (result == InquiryWindowResult.Execute && hasPath)

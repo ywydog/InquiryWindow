@@ -129,36 +129,45 @@ public partial class Plugin : PluginBase
     /// </param>
     private void RegisterSettingsPageGroup(IServiceCollection services)
     {
-        if (InjectServices.TryGetAddSettingsPageGroupMethod(out var addSettingsPageGroupMethod))
+        try
         {
-            // 首选方案：直接注册分组，然后逐个把 SettingsPageInfo.GroupId 改写。
-            // services 必须真实存在 —— AddSettingsPageGroup 内部还有
-            // `return services.AddSettingsPageGroup(id, info);` 这一行。
-            addSettingsPageGroupMethod.Invoke(
-                null,
-                [services, SettingsGroupId, SettingsGroupIcon, SettingsGroupName]);
-
-            var groupIdProperty = InjectServices.GetSettingsPageInfoGroupIdProperty();
-
-            foreach (var info in SettingsWindowRegistryService.Registered
-                         .Where(info => info.Id.StartsWith(SettingsGroupId, StringComparison.OrdinalIgnoreCase)))
+            if (InjectServices.TryGetAddSettingsPageGroupMethod(out var addSettingsPageGroupMethod))
             {
-                groupIdProperty?.SetValue(info, SettingsGroupId);
-            }
-        }
-        else
-        {
-            // 回退方案：旧版 ClassIsland 不支持 AddSettingsPageGroup，那就只能改 Name 字段。
-            var nameField = InjectServices.GetSettingsPageInfoNameField();
-            if (nameField is not null)
-            {
+                // 首选方案：直接注册分组，然后逐个把 SettingsPageInfo.GroupId 改写。
+                // services 必须真实存在 —— AddSettingsPageGroup 内部还有
+                // `return services.AddSettingsPageGroup(id, info);` 这一行。
+                addSettingsPageGroupMethod.Invoke(
+                    null,
+                    [services, SettingsGroupId, SettingsGroupIcon, SettingsGroupName]);
+
+                var groupIdProperty = InjectServices.GetSettingsPageInfoGroupIdProperty();
+
                 foreach (var info in SettingsWindowRegistryService.Registered
                              .Where(info => info.Id.StartsWith(SettingsGroupId, StringComparison.OrdinalIgnoreCase)))
                 {
-                    var currentName = (string?)nameField.GetValue(info);
-                    nameField.SetValue(info, $"{SettingsGroupName} - {currentName}");
+                    groupIdProperty?.SetValue(info, SettingsGroupId);
                 }
             }
+            else
+            {
+                // 回退方案：旧版 ClassIsland 不支持 AddSettingsPageGroup，那就只能改 Name 字段。
+                var nameField = InjectServices.GetSettingsPageInfoNameField();
+                if (nameField is not null)
+                {
+                    foreach (var info in SettingsWindowRegistryService.Registered
+                                 .Where(info => info.Id.StartsWith(SettingsGroupId, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        var currentName = (string?)nameField.GetValue(info);
+                        nameField.SetValue(info, $"{SettingsGroupName} - {currentName}");
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            // 设置页分组失败不应影响 ClassIsland 启动 / 插件其它功能。
+            IAppHost.TryGetService<ILogger<Plugin>>()
+                ?.LogError(ex, "[InquiryWindow] 注册设置页分组失败。");
         }
     }
 

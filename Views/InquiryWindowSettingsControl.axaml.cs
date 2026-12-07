@@ -80,7 +80,24 @@ public partial class InquiryWindowSettingsControl : ActionSettingsControlBase<In
             CanExecute = !string.IsNullOrWhiteSpace(Settings.TargetPath),
             IsPreviewMode = true
         };
-        await window.ShowDialog(AppBase.Current.GetRootWindow() as Window);
+
+        // 预览与运行时保持一致：同步插件级亚克力背景设置。
+        var pluginSettings = PluginSettingsStore.Instance.Data;
+        window.UseAcrylicBackground = pluginSettings.UseAcrylicBackground;
+        window.AcrylicTintOpacity = pluginSettings.AcrylicTintOpacity;
+
+        try
+        {
+            await window.ShowDialog(AppBase.Current.GetRootWindow() as Window);
+        }
+        catch (Exception ex)
+        {
+            await CommonTaskDialogs.ShowDialog("预览失败", $"无法打开询问窗预览：{ex.Message}");
+        }
+        finally
+        {
+            window.Icon?.Dispose();
+        }
     }
 
     private async Task PickAsync(Func<TopLevel, Task> picker)

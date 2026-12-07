@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -52,8 +53,17 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
     /// <summary>交互倒计时计时器（弹窗打开后统一递减各按钮的剩余锁定秒数）。</summary>
     private DispatcherTimer? _interactionCountdownTimer;
 
+    /// <summary>正在执行某个按钮（含操作验证 / Action 链），防止自动执行与手动点击并发。</summary>
+    private bool _isExecuting;
+
+    /// <summary>窗口已关闭，忽略延迟回调与后续执行请求。</summary>
+    private bool _isCleanedUp;
+
     // ===== 窗口背景 =====
     private Bitmap? _backgroundImage;
+
+    /// <summary>被新背景替换下来的旧位图，统一在窗口关闭时释放，避免渲染线程仍在使用时提前 Dispose。</summary>
+    private readonly List<Bitmap> _retiredBackgroundImages = new();
 
     /// <summary>窗口背景图片。null 时弹窗降级为纯色背景。</summary>
     public Bitmap? BackgroundImage
@@ -62,7 +72,13 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
         set
         {
             if (ReferenceEquals(_backgroundImage, value)) return;
+            var old = _backgroundImage;
             _backgroundImage = value;
+            if (old is not null)
+            {
+                _retiredBackgroundImages.Add(old);
+            }
+            UpdateBackgroundTileBrush();
             OnPropertyChanged(nameof(BackgroundImage));
             OnPropertyChanged(nameof(HasBackgroundImage));
         }
@@ -82,8 +98,21 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
             if (_backgroundImageStretch == value) return;
             _backgroundImageStretch = value;
             OnPropertyChanged(nameof(BackgroundImageStretch));
+            OnPropertyChanged(nameof(IsTileBackground));
+            OnPropertyChanged(nameof(IsNonTileBackground));
         }
     }
+
+    /// <summary>平铺模式使用的画刷；其他模式为 null。</summary>
+    public ImageBrush? BackgroundTileBrush { get; private set; }
+
+    /// <summary>当前是否处于真正重复铺满的平铺模式。</summary>
+    public bool IsTileBackground =>
+        _backgroundImage is not null && _backgroundImageStretch == Stretch.None;
+
+    /// <summary>当前是否使用普通 Image 渲染背景（非平铺）。</summary>
+    public bool IsNonTileBackground =>
+        _backgroundImage is not null && _backgroundImageStretch != Stretch.None;
 
     // ===== 自动执行倒计时进度条样式由 CountdownPresentation 提供 =====
 
@@ -106,7 +135,32 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
         // 初始化背景并监听变化
         _backgroundImage = LoadBackgroundBitmap(settings.BackgroundImagePath);
         _backgroundImageStretch = MapStretch(settings.BackgroundImageMode);
+        UpdateBackgroundTileBrush();
         settings.PropertyChanged += OnSettingsPropertyChanged;
+    }
+
+    /// <summary>
+    /// 为平铺模式构建 ImageBrush。Avalonia 12 的无参 ImageBrush 构造在运行时不可用，
+    /// 这里始终使用带 Bitmap 源的重载，避免 MissingMethodException。
+    /// </summary>
+    private void UpdateBackgroundTileBrush()
+    {
+        BackgroundTileBrush = _backgroundImage is null
+            ? null
+            : new ImageBrush(_backgroundImage)
+            {
+                TileMode = TileMode.Tile,
+                Stretch = Stretch.None,
+                DestinationRect = new RelativeRect(
+                    0, 0,
+                    _backgroundImage.Size.Width,
+                    _backgroundImage.Size.Height,
+                    RelativeUnit.Absolute),
+            };
+
+        OnPropertyChanged(nameof(BackgroundTileBrush));
+        OnPropertyChanged(nameof(IsTileBackground));
+        OnPropertyChanged(nameof(IsNonTileBackground));
     }
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -116,6 +170,7 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
             // 路径变化时在 UI 线程加载图片，避免阻塞调用方
             Dispatcher.UIThread.Post(() =>
             {
+                if (_isCleanedUp) return;
                 BackgroundImage = LoadBackgroundBitmap(_settings.BackgroundImagePath);
             });
         }
@@ -123,6 +178,7 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
         {
             Dispatcher.UIThread.Post(() =>
             {
+                if (_isCleanedUp) return;
                 BackgroundImageStretch = MapStretch(_settings.BackgroundImageMode);
             });
         }
@@ -147,6 +203,7 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
         if (!System.IO.File.Exists(path)) return null;
         try
         {
+            // 保留原始像素尺寸：平铺模式按原图尺寸重复，不能为省内存擅自缩放。
             return new Bitmap(path);
         }
         catch (Exception)
@@ -170,10 +227,14 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
         };
     }
 
-    /// <summary>
-    /// 弹窗请求关闭事件。Code-behind 订阅此事件来真正调用 Close()。
-    /// </summary>
+    /// <summary>弹窗请求关闭事件。Code-behind 订阅此事件来真正调用 Close()。</summary>
     public event Action? RequestClose;
+
+    /// <summary>
+    /// 承载本 ViewModel 的窗口 / 覆盖层。操作验证需要以它为 owner，
+    /// 否则置顶的询问窗可能把 AuthorizeWindow 压在下面。
+    /// </summary>
+    public Window? OwnerWindow { get; set; }
 
     /// <summary>是否按「详细设置 → 窗口大小」强制使用自定义宽高。</summary>
     public bool UseCustomWindowSize => _settings.UseCustomWindowSize;
@@ -215,13 +276,17 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
     public void StartAutoExecuteCountdown()
     {
         // 预览只展示外观，不启动自动执行，避免到点触发真实 Action。
-        if (_isPreviewMode) return;
+        if (_isPreviewMode || _isCleanedUp) return;
         if (!_settings.IsAutoExecuteEnabled) return;
-        var seconds = (int)Math.Ceiling(_settings.AutoExecuteSeconds);
-        if (seconds <= 0)
+        var configuredSeconds = _settings.AutoExecuteSeconds;
+        var seconds = double.IsFinite(configuredSeconds)
+            ? Math.Max(1, (int)Math.Ceiling(configuredSeconds))
+            : 1;
+        if (configuredSeconds < 1)
         {
-            _logger.LogWarning("自动执行未启动：等待秒数 <= 0，seconds={Seconds}", _settings.AutoExecuteSeconds);
-            return;
+            _logger.LogWarning(
+                "自动执行等待秒数小于 1，已按 1 秒处理：configured={Seconds}",
+                configuredSeconds);
         }
 
         // idx 是 AutoExecuteTargets 的下标：0..Buttons.Count-1 = 真实按钮，Buttons.Count = "无事发生"。
@@ -231,9 +296,9 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
         if (idx < 0 || idx > Buttons.Count)
         {
             _logger.LogWarning(
-                "自动执行未启动：目标索引越界 idx={Idx}, Buttons.Count={Count}",
+                "自动执行目标索引越界，按「无事发生」处理：idx={Idx}, Buttons.Count={Count}",
                 idx, Buttons.Count);
-            return;
+            idx = Buttons.Count;
         }
 
         CancelAutoExecuteCountdown();
@@ -290,7 +355,7 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
     public void StartInteractionCountdowns()
     {
         // 预览不启动交互倒计时：否则预览中的按钮会被锁定，失去“点击关闭预览”的交互。
-        if (_isPreviewMode) return;
+        if (_isPreviewMode || _isCleanedUp) return;
         CancelInteractionCountdowns();
 
         var anyLocked = false;
@@ -360,7 +425,7 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
     [RelayCommand]
     private async Task PressButton(MultiButtonPromptButton? button)
     {
-        if (button == null) return;
+        if (button == null || _isExecuting || _isCleanedUp) return;
 
         // 交互倒计时未结束时按钮处于锁定态（UI 已禁用），这里再做一次防御性拦截。
         if (button.CountdownRemaining > 0) return;
@@ -377,49 +442,72 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
     /// </summary>
     private async Task ExecuteButtonAsync(MultiButtonPromptButton button)
     {
-        // 预览只关闭窗口，不执行身份验证与 Action 链。
-        if (_isPreviewMode)
-        {
-            _logger.LogDebug("预览模式：按钮 \"{Name}\" 仅关闭预览窗口，不执行 Action 链。", button.Name);
-            RequestClose?.Invoke();
-            return;
-        }
+        if (_isCleanedUp || _isExecuting) return;
 
-        // 操作验证：启用且已配置凭据时，先进行身份验证。
-        if (button.IsOperationVerification && !string.IsNullOrWhiteSpace(button.CredentialString))
+        _isExecuting = true;
+        var keepOpen = false;
+        try
         {
-            var authorized = await AuthorizeButtonAsync(button);
-            if (!authorized)
+            // 预览只关闭窗口，不执行身份验证与 Action 链。
+            if (_isPreviewMode)
             {
-                if (button.VerificationFailureBehavior == VerificationFailureBehavior.CloseDialog)
-                {
-                    // 验证失败且配置为"关闭弹窗"：不执行 Action，直接关闭。
-                    _logger.LogInformation("操作验证失败，按配置关闭弹窗，按钮={Button}", button.Name);
-                    RequestClose?.Invoke();
-                }
-                else
-                {
-                    // 验证失败且配置为"保持打开"：不执行 Action，留在弹窗让用户重试/改选。
-                    _logger.LogInformation("操作验证失败，弹窗保持打开，按钮={Button}", button.Name);
-                }
+                _logger.LogDebug("预览模式：按钮 \"{Name}\" 仅关闭预览窗口，不执行 Action 链。", button.Name);
+                RequestClose?.Invoke();
                 return;
             }
-        }
 
-        if (button.Actions.ActionItems.Count > 0)
+            // 操作验证：启用且已配置凭据时，先进行身份验证。
+            if (button.IsOperationVerification && !string.IsNullOrWhiteSpace(button.CredentialString))
+            {
+                var authorized = await AuthorizeButtonAsync(button);
+                if (_isCleanedUp)
+                {
+                    // 验证期间弹窗已被宿主关闭，不再执行 Action 链。
+                    return;
+                }
+                if (!authorized)
+                {
+                    if (button.VerificationFailureBehavior == VerificationFailureBehavior.CloseDialog)
+                    {
+                        // 验证失败且配置为"关闭弹窗"：不执行 Action，直接关闭。
+                        _logger.LogInformation("操作验证失败，按配置关闭弹窗，按钮={Button}", button.Name);
+                        RequestClose?.Invoke();
+                    }
+                    else
+                    {
+                        // 验证失败且配置为"保持打开"：不执行 Action，留在弹窗让用户重试/改选。
+                        _logger.LogInformation("操作验证失败，弹窗保持打开，按钮={Button}", button.Name);
+                        keepOpen = true;
+                    }
+                    return;
+                }
+            }
+
+            if (button.Actions is { } actions && actions.ActionItems.Count > 0)
+            {
+                // 单个 Action 失败不应阻断弹窗关闭，其它 Action 也应继续。
+                try
+                {
+                    await _actionService.InvokeActionSetAsync(actions);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "链执行失败：按钮={Name}", button.Name);
+                }
+            }
+
+            if (!_isCleanedUp)
+            {
+                RequestClose?.Invoke();
+            }
+        }
+        finally
         {
-            // 单个 Action 失败不应阻断弹窗关闭，其它 Action 也应继续。
-            try
+            if (keepOpen)
             {
-                await _actionService.InvokeActionSetAsync(button.Actions);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "链执行失败：按钮={Name}", button.Name);
+                _isExecuting = false;
             }
         }
-
-        RequestClose?.Invoke();
     }
 
     /// <summary>
@@ -440,8 +528,8 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
 
         try
         {
-            // owner 传主窗口；TopLevel 适配（AuthorizeService 内部会回退到根窗口）。
-            var owner = AppBase.Current.GetRootWindow() as Window;
+            // owner 优先用询问窗自身，避免置顶弹窗把验证窗口压在下面。
+            var owner = OwnerWindow ?? AppBase.Current.GetRootWindow() as Window;
             return await authorizeService.AuthenticateAsync(button.CredentialString, owner);
         }
         catch (Exception ex)
@@ -456,13 +544,23 @@ public partial class MultiButtonPromptViewModel : CountdownPresentation
     /// </summary>
     public void Cleanup()
     {
+        if (_isCleanedUp) return;
+        _isCleanedUp = true;
+
         CancelAutoExecuteCountdown();
         CancelInteractionCountdowns();
+        OwnerWindow = null;
         if (_settings is not null)
         {
             _settings.PropertyChanged -= OnSettingsPropertyChanged;
         }
+        BackgroundTileBrush = null;
         _backgroundImage?.Dispose();
         _backgroundImage = null;
+        foreach (var retired in _retiredBackgroundImages)
+        {
+            retired.Dispose();
+        }
+        _retiredBackgroundImages.Clear();
     }
 }
