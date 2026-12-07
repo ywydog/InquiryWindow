@@ -20,7 +20,7 @@
         把询问内容（InquiryWindowDialogContent / MultiButtonPromptDialogContent）
         融合到主界面覆盖层显示，而非打开独立窗口。
     -->
-    <Grid>
+    <Grid Background="#4D000000">
         <ContentControl x:Name="ContentHost"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center" />

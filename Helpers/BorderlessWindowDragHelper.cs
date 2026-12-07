@@ -47,7 +47,7 @@ internal sealed class BorderlessWindowDragHelper
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!IsPrimaryContact(e) || IsInteractiveSource(e.Source))
+        if (!IsPrimaryContact(e) || IsInteractiveSource(e.Source, e.Pointer.Type))
         {
             return;
         }
@@ -144,10 +144,10 @@ internal sealed class BorderlessWindowDragHelper
     }
 
     /// <summary>
-    /// 按钮、输入框、滚动容器等控件自己需要处理指针，不允许它们成为拖窗起点。
-    /// 弹窗的拖动入口是卡片内边距等空白区域。
+    /// 按钮、输入框、滚动条等控件自己需要处理指针，不允许它们成为拖窗起点。
+    /// 鼠标 / 手写笔允许从文字区域拖动窗口；触摸保留 ScrollViewer 的滑动滚动。
     /// </summary>
-    private static bool IsInteractiveSource(object? source)
+    private static bool IsInteractiveSource(object? source, PointerType pointerType)
     {
         if (source is not Visual visual)
         {
@@ -157,7 +157,12 @@ internal sealed class BorderlessWindowDragHelper
         Visual? current = visual;
         while (current is not null)
         {
-            if (current is Button or TextBox or ComboBox or Slider or ScrollBar or Thumb or ScrollViewer)
+            if (current is Button or TextBox or ComboBox or Slider or ScrollBar or Thumb)
+            {
+                return true;
+            }
+
+            if (pointerType == PointerType.Touch && current is ScrollViewer)
             {
                 return true;
             }

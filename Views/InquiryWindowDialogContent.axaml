@@ -19,7 +19,7 @@
     <Border x:Name="ContentRoot"
             Padding="16" CornerRadius="8"
             ClipToBounds="True"
-            Background="{DynamicResource LayerFillColorAltBrush}">
+            Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
         <Grid RowDefinitions="*,Auto">
 
             <!-- 上半部分（标题 / 正文 / 路径 / 倒计时）在高度不足时整体滚动，按钮行固定底部，

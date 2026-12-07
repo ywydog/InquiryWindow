@@ -27,7 +27,7 @@
 
     <Border Padding="20" CornerRadius="8"
             ClipToBounds="True"
-            Background="{DynamicResource LayerFillColorAltBrush}">
+            Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
         <Panel>
             <!-- 背景层（最底层）：有图时铺满。
                  注：Avalonia 12 运行时 ImageBrush 无参构造不存在，若在 XAML 使用会把

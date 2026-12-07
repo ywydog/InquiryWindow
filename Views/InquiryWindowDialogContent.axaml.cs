@@ -30,12 +30,12 @@ public partial class InquiryWindowDialogContent : UserControl
         }
     }
 
-    /// <summary>把内容根背景恢复为主题默认的 LayerFillColorAltBrush。</summary>
+    /// <summary>把内容根背景恢复为主题默认的 SolidBackgroundFillColorBaseBrush。</summary>
     public void ResetContentBackground()
     {
         if (Content is Border root)
         {
-            root.Bind(Border.BackgroundProperty, root.GetResourceObservable("LayerFillColorAltBrush"));
+            root.Bind(Border.BackgroundProperty, root.GetResourceObservable("SolidBackgroundFillColorBaseBrush"));
         }
     }
 
