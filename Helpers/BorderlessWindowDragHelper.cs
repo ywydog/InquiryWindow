@@ -18,12 +18,15 @@ namespace InquiryWindow.Helpers;
 internal sealed class BorderlessWindowDragHelper
 {
     private const double MouseDragThreshold = 4.0;
-    private const double TouchDragThreshold = 12.0;
+    private const double TouchDragThreshold = 8.0;
+
+    /// <summary>判断 ScrollViewer 是否真的可滚动时允许的布局误差（DIP）。</summary>
+    private const double ScrollableEpsilon = 1.0;
 
     private readonly Window _window;
     private bool _pressed;
     private bool _dragging;
-    private IPointer? _pointer;
+    private int _pointerId = -1;
     private PixelPoint _startScreenPoint;
     private PixelPoint _startWindowPosition;
 
@@ -47,14 +50,24 @@ internal sealed class BorderlessWindowDragHelper
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!IsPrimaryContact(e) || IsInteractiveSource(e.Source, e.Pointer.Type))
+        if (!IsPrimaryContact(e))
         {
             return;
         }
 
+        // 按在按钮 / 可滚动区域上：先结束可能残留的跟踪状态，再把本次手势完整交给控件。
+        // 触摸在窗口外松手时可能收不到 PointerReleased，若不在这里清理，下一次点按钮
+        // 就会被残留状态当成拖窗起点，表现为「按钮很难点」。
+        if (IsInteractiveSource(e.Source, e.Pointer.Type))
+        {
+            Reset();
+            return;
+        }
+
+        // 每次新的按下都从零开始跟踪，避免上一次手势的残留状态影响本次拖动。
+        Reset();
         _pressed = true;
-        _dragging = false;
-        _pointer = e.Pointer;
+        _pointerId = e.Pointer.Id;
         var scaling = _window.RenderScaling > 0 ? _window.RenderScaling : 1.0;
         _startScreenPoint = _window.Position + ToPixelPoint(e.GetPosition(_window), scaling);
         _startWindowPosition = _window.Position;
@@ -63,7 +76,7 @@ internal sealed class BorderlessWindowDragHelper
 
     private void OnPointerMoved(object? sender, PointerEventArgs e)
     {
-        if (!_pressed || !ReferenceEquals(e.Pointer, _pointer))
+        if (!_pressed || e.Pointer.Id != _pointerId)
         {
             return;
         }
@@ -107,7 +120,7 @@ internal sealed class BorderlessWindowDragHelper
 
     private void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (!ReferenceEquals(e.Pointer, _pointer))
+        if (e.Pointer.Id != _pointerId)
         {
             return;
         }
@@ -124,7 +137,10 @@ internal sealed class BorderlessWindowDragHelper
 
     private void OnPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
-        if (ReferenceEquals(e.Pointer, _pointer))
+        // 只有窗口自己失去指针捕获时才结束拖动。
+        // 开始拖动时会把指针从 ScrollViewer 抢到窗口上，ScrollViewer 随后冒泡的
+        // CaptureLost 不能把刚开始的拖动重置掉（否则窗口只挪动几像素就停住）。
+        if (e.Pointer.Id == _pointerId && ReferenceEquals(e.Source, _window))
         {
             Reset();
         }
@@ -134,7 +150,7 @@ internal sealed class BorderlessWindowDragHelper
     {
         _pressed = false;
         _dragging = false;
-        _pointer = null;
+        _pointerId = -1;
     }
 
     private bool IsPrimaryContact(PointerPressedEventArgs e)
@@ -145,7 +161,9 @@ internal sealed class BorderlessWindowDragHelper
 
     /// <summary>
     /// 按钮、输入框、滚动条等控件自己需要处理指针，不允许它们成为拖窗起点。
-    /// 鼠标 / 手写笔允许从文字区域拖动窗口；触摸保留 ScrollViewer 的滑动滚动。
+    /// 鼠标 / 手写笔允许从文字区域拖动窗口；触摸时只有「内容真的可以滚动」的
+    /// ScrollViewer 才保留滚动手势——内容未超出视口时（例如很短的副提示），
+    /// 它只是普通布局容器，应当允许从这里拖动窗口。
     /// </summary>
     private static bool IsInteractiveSource(object? source, PointerType pointerType)
     {
@@ -162,12 +180,38 @@ internal sealed class BorderlessWindowDragHelper
                 return true;
             }
 
-            if (pointerType == PointerType.Touch && current is ScrollViewer)
+            if (pointerType is PointerType.Touch or PointerType.Pen &&
+                current is ScrollViewer scrollViewer &&
+                IsScrollable(scrollViewer))
             {
                 return true;
             }
 
             current = current.GetVisualParent();
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// ScrollViewer 只有在内容沿某个允许滚动的方向真正超出视口时才算可滚动。
+    /// 副提示等内容很短时 Extent 与 Viewport 相等，不能把整块区域都当成滚动区。
+    /// </summary>
+    private static bool IsScrollable(ScrollViewer scrollViewer)
+    {
+        var extent = scrollViewer.Extent;
+        var viewport = scrollViewer.Viewport;
+
+        if (scrollViewer.VerticalScrollBarVisibility != ScrollBarVisibility.Disabled &&
+            extent.Height - viewport.Height > ScrollableEpsilon)
+        {
+            return true;
+        }
+
+        if (scrollViewer.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled &&
+            extent.Width - viewport.Width > ScrollableEpsilon)
+        {
+            return true;
         }
 
         return false;

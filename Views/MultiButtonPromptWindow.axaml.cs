@@ -106,6 +106,9 @@ public partial class MultiButtonPromptWindow : Window
     {
         base.OnOpened(e);
         ClampToWorkingArea();
+        // 弹窗可能从后台行动触发。主动激活窗口，避免第一次触摸只用于激活窗口，
+        // 表现为「第一下点按钮没反应，第二下才行」。
+        Activate();
     }
 
     private void ClampToWorkingArea()
@@ -197,6 +200,7 @@ public partial class MultiButtonPromptWindow : Window
             }
             Closed += OnClosed;
             Show();
+            Activate();
             await tcs.Task;
         }
     }

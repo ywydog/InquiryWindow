@@ -188,6 +188,7 @@ public partial class InquiryWindowWindow : Window
         }
 
         Show();
+        Activate();
         var tcs = new TaskCompletionSource<InquiryWindowResult>();
         Closed += (_, _) => tcs.TrySetResult(Result);
         return await tcs.Task;
@@ -287,6 +288,9 @@ public partial class InquiryWindowWindow : Window
     {
         base.OnOpened(e);
         ClampToWorkingArea();
+        // 弹窗可能从后台行动触发。主动激活窗口，避免第一次触摸只用于激活窗口，
+        // 表现为「第一下点按钮没反应，第二下才行」。
+        Activate();
     }
 
     /// <summary>小屏 / 高缩放下按工作区收缩默认 500×240，避免窗口超出屏幕。</summary>

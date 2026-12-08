@@ -107,6 +107,9 @@ public partial class InquiryWindowFusionOverlay : Window
         base.OnOpened(e);
         // 原生句柄在 Open 后才可用；再次声明置顶，避免被同样置顶的主界面压住。
         EnsureTopmost();
+        // 主界面在覆盖层显示前被临时隐藏，系统焦点可能落到其它窗口。
+        // 主动激活覆盖层，避免第一次触摸只用于激活窗口、点不到按钮。
+        Activate();
         if (OperatingSystem.IsWindows())
         {
             _topmostReassertTimer.Start();
@@ -185,7 +188,27 @@ public partial class InquiryWindowFusionOverlay : Window
         UpdateHostBounds();
         UpdateContentHostSize();
 
-        // 先取好主界面几何，再隐藏主界面内容；关闭覆盖层时恢复。
+        // 主界面被拖动 / 缩放 / 跨屏 DPI 变化时，覆盖层跟随移动，避免弹窗脱节。
+        host.PositionChanged += OnHostPositionChanged;
+        host.SizeChanged += OnHostSizeChanged;
+        host.ScalingChanged += OnHostScalingChanged;
+        host.Activated += OnHostActivated;
+        host.Closed += OnHostClosed;
+        host.PropertyChanged += OnHostPropertyChanged;
+        host.ActualThemeVariantChanged += OnHostThemeChanged;
+    }
+
+    /// <summary>
+    /// 覆盖层显示并激活后再隐藏主界面。
+    /// 若先隐藏主界面，系统焦点可能先落到其它窗口，导致覆盖层第一次触摸只用于激活窗口。
+    /// </summary>
+    private void HideMainWindow(ILogger? logger)
+    {
+        if (_isClosed || _host is null || _mainWindowVisibility is not null)
+        {
+            return;
+        }
+
         _isApplyingHostVisibility = true;
         try
         {
@@ -195,15 +218,6 @@ public partial class InquiryWindowFusionOverlay : Window
         {
             _isApplyingHostVisibility = false;
         }
-
-        // 主界面被拖动 / 缩放 / 跨屏 DPI 变化时，覆盖层跟随移动，避免弹窗脱节。
-        host.PositionChanged += OnHostPositionChanged;
-        host.SizeChanged += OnHostSizeChanged;
-        host.ScalingChanged += OnHostScalingChanged;
-        host.Activated += OnHostActivated;
-        host.Closed += OnHostClosed;
-        host.PropertyChanged += OnHostPropertyChanged;
-        host.ActualThemeVariantChanged += OnHostThemeChanged;
     }
 
     private void DetachHost()
@@ -565,6 +579,7 @@ public partial class InquiryWindowFusionOverlay : Window
             {
                 overlay.Show();
                 overlay.Activate();
+                overlay.HideMainWindow(logger);
             }
             catch (Exception ex)
             {
@@ -632,6 +647,7 @@ public partial class InquiryWindowFusionOverlay : Window
             {
                 overlay.Show();
                 overlay.Activate();
+                overlay.HideMainWindow(logger);
                 logger.LogInformation("[交互融合] 多按钮询问覆盖窗口已成功显示。");
             }
             catch (Exception ex)
