@@ -12,6 +12,7 @@ public partial class MultiButtonPromptWindow : Window
     private MultiButtonPromptViewModel? _subscribedVm;
     private readonly BorderlessWindowDragHelper _windowDrag;
     private bool _allowClose;
+    private DispatcherTimer? _topmostReassertTimer;
 
     public MultiButtonPromptWindow()
     {
@@ -109,7 +110,42 @@ public partial class MultiButtonPromptWindow : Window
         // 弹窗可能从后台行动触发。主动激活窗口，避免第一次触摸只用于激活窗口，
         // 表现为「第一下点按钮没反应，第二下才行」。
         Activate();
+
+        // 其它插件的置顶悬浮窗（如值日表）可能在本窗口之后重新声明置顶。
+        // 本窗口启用置顶时，定期把它提到置顶组最上层，保证询问窗始终可见。
+        StartTopmostReassertTimer();
+        WindowTopmostHelper.Reassert(this);
     }
+
+    private void StartTopmostReassertTimer()
+    {
+        if (_topmostReassertTimer is not null)
+        {
+            return;
+        }
+
+        _topmostReassertTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(500)
+        };
+        _topmostReassertTimer.Tick += OnTopmostReassertTick;
+        _topmostReassertTimer.Start();
+    }
+
+    private void StopTopmostReassertTimer()
+    {
+        if (_topmostReassertTimer is null)
+        {
+            return;
+        }
+
+        _topmostReassertTimer.Stop();
+        _topmostReassertTimer.Tick -= OnTopmostReassertTick;
+        _topmostReassertTimer = null;
+    }
+
+    private void OnTopmostReassertTick(object? sender, EventArgs e) =>
+        WindowTopmostHelper.Reassert(this);
 
     private void ClampToWorkingArea()
     {
@@ -158,6 +194,7 @@ public partial class MultiButtonPromptWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        StopTopmostReassertTimer();
         if (_subscribedVm is not null)
         {
             _subscribedVm.RequestClose -= CloseWindow;

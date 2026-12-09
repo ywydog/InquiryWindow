@@ -20,6 +20,7 @@ public partial class InquiryWindowWindow : Window
     private bool _allowClose;
     private bool _acrylicApplied;
     private SmoothCountdown? _autoExecuteCountdown;
+    private DispatcherTimer? _topmostReassertTimer;
 
     public InquiryWindowWindow()
     {
@@ -41,7 +42,11 @@ public partial class InquiryWindowWindow : Window
         };
 
         // 窗口被系统关闭 / 主窗口退出时停止计时，避免计时器继续持有已关闭窗口的 ViewModel。
-        Closed += (_, _) => CancelAutoExecuteCountdown();
+        Closed += (_, _) =>
+        {
+            StopTopmostReassertTimer();
+            CancelAutoExecuteCountdown();
+        };
 
         // 拦截最小化：自动还原
         this.GetObservable(WindowStateProperty).Subscribe(s =>
@@ -291,7 +296,42 @@ public partial class InquiryWindowWindow : Window
         // 弹窗可能从后台行动触发。主动激活窗口，避免第一次触摸只用于激活窗口，
         // 表现为「第一下点按钮没反应，第二下才行」。
         Activate();
+
+        // 其它插件的置顶悬浮窗（如值日表）可能在本窗口之后重新声明置顶。
+        // 弹窗存活期间定期把本窗口提到置顶组最上层，保证询问窗始终可见。
+        StartTopmostReassertTimer();
+        WindowTopmostHelper.Reassert(this);
     }
+
+    private void StartTopmostReassertTimer()
+    {
+        if (_topmostReassertTimer is not null)
+        {
+            return;
+        }
+
+        _topmostReassertTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(500)
+        };
+        _topmostReassertTimer.Tick += OnTopmostReassertTick;
+        _topmostReassertTimer.Start();
+    }
+
+    private void StopTopmostReassertTimer()
+    {
+        if (_topmostReassertTimer is null)
+        {
+            return;
+        }
+
+        _topmostReassertTimer.Stop();
+        _topmostReassertTimer.Tick -= OnTopmostReassertTick;
+        _topmostReassertTimer = null;
+    }
+
+    private void OnTopmostReassertTick(object? sender, EventArgs e) =>
+        WindowTopmostHelper.Reassert(this);
 
     /// <summary>小屏 / 高缩放下按工作区收缩默认 500×240，避免窗口超出屏幕。</summary>
     private void ClampToWorkingArea()

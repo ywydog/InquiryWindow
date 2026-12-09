@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -9,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ClassIsland.Core;
 using InquiryWindow.Actions;
+using InquiryWindow.Helpers;
 using InquiryWindow.Models;
 using InquiryWindow.Services;
 using InquiryWindow.ViewModels;
@@ -27,16 +27,6 @@ namespace InquiryWindow.Views;
 /// </summary>
 public partial class InquiryWindowFusionOverlay : Window
 {
-    private const uint SwpNoSize = 0x0001;
-    private const uint SwpNoMove = 0x0002;
-    private const uint SwpNoActivate = 0x0010;
-    private static readonly IntPtr HwndTopmost = new(-1);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetWindowPos(
-        IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
-
     private Window? _host;
 
     /// <summary>覆盖层显示期间临时隐藏主界面的守卫；关闭时恢复可见性。</summary>
@@ -218,6 +208,10 @@ public partial class InquiryWindowFusionOverlay : Window
         {
             _isApplyingHostVisibility = false;
         }
+
+        // 隐藏主界面可能让系统把焦点 / 置顶顺序交给其它悬浮窗（例如值日表窗口），
+        // 这里立刻把覆盖层重新声明到置顶组最上层。
+        WindowTopmostHelper.Reassert(this);
     }
 
     private void DetachHost()
@@ -327,32 +321,9 @@ public partial class InquiryWindowFusionOverlay : Window
 
     /// <summary>
     /// 用 Win32 SetWindowPos 重新声明置顶（SWP_NOACTIVATE，不改变当前焦点）。
-    /// 非 Windows 平台只依赖 Avalonia 的 Topmost 属性。
+    /// 只提升本覆盖层，不修改其它窗口的置顶状态；非 Windows 平台只依赖 Avalonia 的 Topmost 属性。
     /// </summary>
-    private void EnsureTopmost()
-    {
-        if (!OperatingSystem.IsWindows() || !IsVisible)
-        {
-            return;
-        }
-
-        try
-        {
-            var handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-            if (handle == IntPtr.Zero)
-            {
-                return;
-            }
-
-            SetWindowPos(
-                handle, HwndTopmost, 0, 0, 0, 0,
-                SwpNoSize | SwpNoMove | SwpNoActivate);
-        }
-        catch (Exception)
-        {
-            // 层级调整失败不应影响弹窗本身。
-        }
-    }
+    private void EnsureTopmost() => WindowTopmostHelper.Reassert(this);
 
     private void UpdateHostBounds()
     {
